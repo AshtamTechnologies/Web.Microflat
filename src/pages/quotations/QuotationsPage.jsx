@@ -236,7 +236,8 @@ export default function QuotationsPage() {
               >
                 <IconView size={15} />
               </button>
-              {!(row.poReceived || row.status === 'PO Received') ? (
+              {!(row.poReceived || row.status === 'PO Received') &&
+              (row.status === 'Draft' || row.status === 'Sent' || row.status === 'In Negotiation') ? (
                 <button
                   type="button"
                   onClick={() => navigate(`/quotations/${row.id}/new-revision`)}
@@ -250,7 +251,11 @@ export default function QuotationsPage() {
                   type="button"
                   disabled
                   className="p-1.5 rounded-lg text-text-muted/30 cursor-not-allowed"
-                  title="Customer PO Received: Revisions are locked."
+                  title={
+                    row.poReceived || row.status === 'PO Received'
+                      ? 'Customer PO Received: Revisions are locked.'
+                      : 'Confirmed quotations cannot be revised.'
+                  }
                 >
                   <IconEdit size={15} />
                 </button>

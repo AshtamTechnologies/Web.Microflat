@@ -711,29 +711,21 @@ export default function QuotationViewPage() {
               Change Status
             </Button>
 
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={Boolean(quotation.poReceived || quotation.status === 'PO Received')}
-              onClick={() => {
-                if (quotation.poReceived || quotation.status === 'PO Received') {
-                  toast.error('A Customer PO has already been received for this quotation. It cannot be revised.');
-                  return;
-                }
-                navigate(`/quotations/${quotation.id}/new-revision`);
-              }}
-              icon={<IconEdit size={14} />}
-              title={
-                quotation.poReceived || quotation.status === 'PO Received'
-                  ? 'A Customer PO has already been received for this quotation. PO Received quotations cannot be revised.'
-                  : isDraftQuotation
+            {(isDraftQuotation || (!Boolean(quotation.poReceived || quotation.status === 'PO Received') && (quotation.status === 'Sent' || quotation.status === 'In Negotiation'))) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => navigate(`/quotations/${quotation.id}/new-revision`)}
+                icon={<IconEdit size={14} />}
+                title={
+                  isDraftQuotation
                     ? 'Edit latest Draft; saving updates the current revision.'
                     : 'Create New Revision'
-              }
-              className={quotation.poReceived || quotation.status === 'PO Received' ? 'opacity-60 cursor-not-allowed' : ''}
-            >
-              {isDraftQuotation ? 'Edit Draft' : 'New Revision'}
-            </Button>
+                }
+              >
+                {isDraftQuotation ? 'Edit Draft' : 'New Revision'}
+              </Button>
+            )}
 
             <Button
               variant="secondary"
@@ -851,7 +843,7 @@ export default function QuotationViewPage() {
       />
 
       {/* Confirmation & Customer PO Alert Banner */}
-      {(quotation.poReceived || quotation.status === 'Confirmed' || quotation.status === 'PO Received') && (
+      {(quotation.poReceived || quotation.status === 'PO Received') && (
         <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300 shadow-2xs">
           <div className="flex items-start gap-2.5">
             <IconCheck size={18} className="text-emerald-600 shrink-0 mt-0.5" />
@@ -923,7 +915,7 @@ export default function QuotationViewPage() {
       )}
 
       {/* Awaiting Customer PO Callout */}
-      {quotation.status === 'Confirmed' && !quotation.poReceived && (
+      {quotation.status === 'Confirmed' && !(quotation.poReceived || quotation.status === 'PO Received') && (
         <div className="p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-blue-800 dark:text-blue-300">
           <div className="flex items-center gap-2">
             <IconInfo size={16} className="text-blue-600 shrink-0" />
