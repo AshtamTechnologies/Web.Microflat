@@ -42,7 +42,7 @@ import {
   FormattedHtmlBlock,
 } from '../../components/ui';
 import { useQuotationsContext } from '../../context/QuotationsContext';
-import { clientService } from '../../services';
+import { clientService, quotationService } from '../../services';
 import { formatCurrency } from '../../mocks/quotations';
 import { formatAddressValue } from '../../models/quotations/quotationModel';
 import { formatDate } from '../../utils/dateUtils';
@@ -65,6 +65,13 @@ export default function QuotationViewPage() {
 
   const [isSubmittingApproval, setIsSubmittingApproval] = useState(false);
   const handleApprove = async () => {
+    // Optimistic update — immediately show Pending state
+    setQuotationDetail((prev) => ({
+      ...prev,
+      approvalStatus: 2,
+      canSubmitForApproval: false,
+    }));
+
     setIsSubmittingApproval(true);
     try {
       const fresh = await submitForApproval(quotation.id);
@@ -74,8 +81,14 @@ export default function QuotationViewPage() {
         const refetched = await fetchQuotationDetail(quotation.id);
         if (refetched) setQuotationDetail(refetched);
       }
-    } catch {
-      // toast already displayed in submitForApproval
+    } catch (err) {
+      // On failure — revert optimistic update
+      setQuotationDetail((prev) => ({
+        ...prev,
+        approvalStatus: quotation.approvalStatus,
+        canSubmitForApproval: quotation.canSubmitForApproval,
+      }));
+      toast.error(err?.message || 'Failed to submit for approval');
     } finally {
       setIsSubmittingApproval(false);
     }
@@ -292,6 +305,10 @@ export default function QuotationViewPage() {
       : 0;
   });
 
+  // Historical revisions cache and loading state (F7: Fetch full lines from /api/quotation-revisions/{id})
+  const [historicalRevisions, setHistoricalRevisions] = useState({});
+  const [isLoadingHistoricalRev, setIsLoadingHistoricalRev] = useState(false);
+
   useEffect(() => {
     if (quotation?.currentRevision !== undefined) {
       setSelectedRevNo(quotation.currentRevision);
@@ -303,22 +320,91 @@ export default function QuotationViewPage() {
 
   const isViewingLatestRev = selectedRevNo === latestRevisionNo;
 
+  const selectedRevSummary = useMemo(() => {
+    if (!quotation?.revisions || quotation.revisions.length === 0) return null;
+    return quotation.revisions.find((r) => (r.revisionNo ?? 0) === selectedRevNo) || null;
+  }, [quotation?.revisions, selectedRevNo]);
+
+  useEffect(() => {
+    if (isViewingLatestRev) return;
+    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
+    if (!revId) return;
+
+    if (historicalRevisions[revId]) return;
+
+    let isMounted = true;
+    setIsLoadingHistoricalRev(true);
+    quotationService
+      .getRevisionById(revId)
+      .then((detail) => {
+        if (isMounted && detail) {
+          setHistoricalRevisions((prev) => ({
+            ...prev,
+            [revId]: detail,
+          }));
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load historical revision:', err);
+        toast.error(`Could not load Revision ${selectedRevNo} details`);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingHistoricalRev(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isViewingLatestRev, selectedRevSummary, selectedRevNo, historicalRevisions]);
+
+  const activeHistoricalDetail = useMemo(() => {
+    if (isViewingLatestRev) return null;
+    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
+    return revId ? historicalRevisions[revId] : null;
+  }, [isViewingLatestRev, selectedRevSummary, historicalRevisions]);
+
   const activeRevision = useMemo(() => {
     if (!quotation || !quotation.revisions || quotation.revisions.length === 0) return null;
     const byNo = quotation.revisions.find((r) => (r.revisionNo ?? 0) === selectedRevNo);
-    if (byNo) return byNo;
-    const byLatest = quotation.revisions.find((r) => (r.revisionNo ?? 0) === latestRevisionNo);
-    return byLatest || quotation.revisions[0];
-  }, [quotation, selectedRevNo, latestRevisionNo]);
+    const baseRev = byNo || quotation.revisions.find((r) => (r.revisionNo ?? 0) === latestRevisionNo) || quotation.revisions[0];
+
+    if (isViewingLatestRev) {
+      return {
+        ...baseRev,
+        items: quotation.items || [],
+        taxes: quotation.taxes || [],
+        subtotal: quotation.subtotal,
+        totalTax: quotation.totalTax,
+        grandTotal: quotation.grandTotal,
+        paymentTerms: quotation.paymentTerms,
+        deliveryTerms: quotation.deliveryTerms,
+      };
+    }
+
+    if (activeHistoricalDetail) {
+      return {
+        ...baseRev,
+        ...activeHistoricalDetail,
+        items: activeHistoricalDetail.items || [],
+        taxes: activeHistoricalDetail.taxes || [],
+        subtotal: activeHistoricalDetail.subtotal ?? baseRev.subtotal,
+        totalTax: activeHistoricalDetail.totalTax ?? baseRev.totalTax,
+        grandTotal: activeHistoricalDetail.grandTotal ?? baseRev.grandTotal,
+      };
+    }
+
+    return baseRev;
+  }, [quotation, selectedRevNo, latestRevisionNo, isViewingLatestRev, activeHistoricalDetail]);
+
   const isDraftQuotation =
     String(quotation?.status || activeRevision?.status || '').trim().toLowerCase() === 'draft';
 
   const displayedItems = useMemo(() => {
-    if (activeRevision?.items && activeRevision.items.length > 0) {
-      return activeRevision.items;
+    if (isViewingLatestRev) {
+      return quotation?.items || [];
     }
-    return quotation?.items || [];
-  }, [activeRevision?.items, quotation?.items]);
+    return activeHistoricalDetail?.items || [];
+  }, [isViewingLatestRev, quotation?.items, activeHistoricalDetail?.items]);
 
   const activeTaxTreatment = activeRevision?.taxTreatment || quotation?.taxTreatment || '';
   const activeTaxTreatmentLabel = useMemo(() => {
@@ -326,9 +412,9 @@ export default function QuotationViewPage() {
   }, [activeTaxTreatment]);
 
   const activeTaxes = useMemo(() => {
-    const rawTaxes = (activeRevision?.taxes && activeRevision.taxes.length > 0)
-      ? activeRevision.taxes
-      : (quotation?.taxes || []);
+    const rawTaxes = isViewingLatestRev
+      ? (quotation?.taxes || [])
+      : (activeHistoricalDetail?.taxes || activeRevision?.taxes || []);
     if (Array.isArray(rawTaxes) && rawTaxes.length > 0) {
       return rawTaxes.map((t) => {
         const id = t.taxConfigDetailId || t.id || t;
@@ -343,7 +429,7 @@ export default function QuotationViewPage() {
       });
     }
     return [];
-  }, [activeRevision?.taxes, quotation?.taxes, lookups?.taxes]);
+  }, [isViewingLatestRev, quotation?.taxes, activeHistoricalDetail?.taxes, activeRevision?.taxes, lookups?.taxes]);
 
   const activeTotalsBreakdown = useMemo(() => {
     const rawSubtotal = Number(activeRevision?.subtotal);
@@ -526,19 +612,23 @@ export default function QuotationViewPage() {
                 title="Click to view in Approvals Queue"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                Approval Pending
+                Awaiting Internal Approval
               </Link>
             ) : quotation.approvalStatus === 3 ? (
               <Badge
                 variant="success"
                 size="md"
-                title="Internal quotation approval is complete; the quotation lifecycle status is shown separately."
+                title="Approved by management — ready to send to customer"
               >
-                Approved
+                Internally Approved
               </Badge>
             ) : quotation.approvalStatus === 4 ? (
-              <Badge variant="danger" size="md">
-                Approval Rejected
+              <Badge
+                variant="danger"
+                size="md"
+                title="Rejected by approver — resubmit after edits"
+              >
+                Internally Rejected
               </Badge>
             ) : null}
           </div>
@@ -598,9 +688,23 @@ export default function QuotationViewPage() {
               Download PDF
             </Button> */}
 
+            {/* Change Status Button */}
             <Button
               variant="secondary"
               size="sm"
+              disabled={
+                Boolean(quotation.poReceived || quotation.status === 'PO Received') ||
+                (quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4))
+              }
+              title={
+                quotation.poReceived || quotation.status === 'PO Received'
+                  ? "Customer PO has been recorded. This quotation is confirmed and locked at 'PO Received'. The next step is generating the Sales Order."
+                  : quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4)
+                  ? quotation.approvalStatus === 2
+                    ? 'Approval is pending — wait for internal review before sending to customer'
+                    : 'Quotation was rejected — resubmit for approval before sending to customer'
+                  : undefined
+              }
               onClick={() => setIsStatusModalOpen(true)}
               icon={<IconRefresh size={14} />}
             >
@@ -634,44 +738,101 @@ export default function QuotationViewPage() {
             <Button
               variant="secondary"
               size="sm"
+              disabled={quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4)}
+              title={
+                quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4)
+                  ? quotation.approvalStatus === 2
+                    ? 'Approval is pending — wait for internal review before sending to customer'
+                    : 'Quotation was rejected — resubmit for approval before sending to customer'
+                  : undefined
+              }
               onClick={() => setIsMailModalOpen(true)}
               icon={<IconSend size={14} />}
             >
               Send Mail
             </Button>
 
-            {quotation.canSubmitForApproval && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleApprove}
-                loading={isSubmittingApproval}
-                disabled={isSubmittingApproval}
-                icon={<IconCheck size={14} />}
-              >
-                Submit for Approval
-              </Button>
-            )}
+            {/* Approval Button — state depends on approvalStatus */}
+            {(() => {
+              const status = quotation.approvalStatus;
+
+              // Pending (2) — hide button, amber badge already shown in header
+              if (status === 2 || quotation.pendingApprovalRequestId) return null;
+
+              // Approved (3) or Not Required (6) — hide button entirely
+              if (status === 3 || status === 6) return null;
+
+              // Rejected (4) — show Resubmit button
+              if (status === 4) {
+                return (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleApprove}
+                    disabled={isSubmittingApproval}
+                    className="flex items-center gap-1.5"
+                  >
+                    <IconRefresh size={14} />
+                    <span>Resubmit for Approval</span>
+                  </Button>
+                );
+              }
+
+              // Draft/Not submitted (1, null, undefined) — show Submit button
+              if (quotation.canSubmitForApproval) {
+                return (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={handleApprove}
+                    disabled={isSubmittingApproval}
+                    className="flex items-center gap-1.5"
+                  >
+                    <IconCheck size={14} />
+                    <span>{isSubmittingApproval ? 'Submitting...' : 'Submit for Approval'}</span>
+                  </Button>
+                );
+              }
+
+              return null;
+            })()}
 
             {['Sent', 'In Negotiation', 'Confirmed', 'PO Received'].includes(quotation.status) && (
               (quotation.poReceived || quotation.status === 'PO Received') ? (
                 <>
-                  <Button
+                  {/* Q6: Edit PO Details button is commented out per workflow design */}
+                  {/* <Button
                     variant="secondary"
                     size="sm"
                     onClick={() => setIsPoModalOpen(true)}
                     icon={<IconFileText size={14} />}
                   >
                     View / Edit PO Details
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => navigate(`/sales-orders/new?quotationId=${quotation.id}`)}
-                    className="bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white"
-                  >
-                    Generate Sales Order
-                  </Button>
+                  </Button> */}
+
+                  {/* Q10: Hide Generate Sales Order if already converted; show View Sales Orders instead */}
+                  {Number(quotation.orderConfirmationCount || 0) > 0 ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => navigate(`/sales-orders?search=${encodeURIComponent(quotation.quotationNo)}`)}
+                      icon={<IconCheck size={14} />}
+                      className="bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
+                    >
+                      View Sales Order ({quotation.orderConfirmationCount})
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => navigate(`/sales-orders/new?quotationId=${quotation.id}`)}
+                      className="bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white"
+                    >
+                      Generate Sales Order
+                    </Button>
+                  )}
                 </>
               ) : (
                 <Button
@@ -746,7 +907,8 @@ export default function QuotationViewPage() {
                 Download PO
               </Button>
             )}
-            <Button
+            {/* Q6: Edit PO Details button commented out per workflow design */}
+            {/* <Button
               type="button"
               variant="secondary"
               size="sm"
@@ -754,16 +916,8 @@ export default function QuotationViewPage() {
               className="text-xs bg-white/70 dark:bg-surface border-emerald-500/30 text-emerald-900 dark:text-emerald-200"
             >
               Edit PO Details
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => navigate(`/sales-orders/new?quotationId=${quotation.id}`)}
-              className="bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white"
-            >
-              Generate Sales Order
-            </Button>
+            </Button> */}
+            {/* Q7: Duplicate Generate Sales Order button removed; primary button is in top header */}
           </div>
         </div>
       )}
@@ -988,7 +1142,23 @@ export default function QuotationViewPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {displayedItems.map((item, idx) => {
+                  {isLoadingHistoricalRev ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-text-muted">
+                        <div className="flex items-center justify-center gap-2">
+                          <IconRefresh className="animate-spin text-primary" size={16} />
+                          <span className="text-sm font-medium">Loading Revision {selectedRevNo} line items...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : displayedItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-xs text-text-muted">
+                        No line items found in this revision.
+                      </td>
+                    </tr>
+                  ) : (
+                    displayedItems.map((item, idx) => {
                     const lineAmount =
                       (Number(item.quantity) || 0) * (Number(item.rate) || 0) +
                       (Number(item.otherCharges) || 0);
@@ -1078,7 +1248,8 @@ export default function QuotationViewPage() {
                         </Td>
                       </tr>
                     );
-                  })}
+                  })
+                )}
                 </tbody>
               </TableContainer>
             </div>
@@ -1603,11 +1774,40 @@ export default function QuotationViewPage() {
           }
         }}
         quotation={quotation}
+        approvalStatus={quotation?.approvalStatus}
+        quotationStatus={quotation?.status}
       />
 
       <RecordPOModal
         isOpen={isPoModalOpen}
-        onClose={() => setIsPoModalOpen(false)}
+        onClose={(saved, updatedQuote) => {
+          setIsPoModalOpen(false);
+          if (saved) {
+            if (updatedQuote) {
+              setQuotationDetail((prev) => ({
+                ...(prev || {}),
+                ...updatedQuote,
+                poReceived: true,
+                status: 'PO Received',
+              }));
+            }
+            if (id && fetchQuotationDetail) {
+              fetchQuotationDetail(id).then((fresh) => {
+                if (fresh) setQuotationDetail(fresh);
+              });
+            }
+          }
+        }}
+        onSuccess={(fresh) => {
+          if (fresh) {
+            setQuotationDetail((prev) => ({
+              ...(prev || {}),
+              ...fresh,
+              poReceived: true,
+              status: 'PO Received',
+            }));
+          }
+        }}
         quotation={quotation}
       />
 

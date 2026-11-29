@@ -211,6 +211,21 @@ export async function listRevisions(id) {
 }
 
 /**
+ * 10b. Get single revision detail by ID (includes lines, taxes, negotiations, documents, mails).
+ * GET /api/quotation-revisions/{revId}
+ * @param {number|string} revId
+ */
+export async function getRevisionById(revId) {
+  try {
+    const validRevId = cleanId(revId);
+    const response = await axiosInstance.get(QUOTATION_ENDPOINTS.REVISION_BY_ID(validRevId));
+    return quotationDetailFromApi(response.data);
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+/**
  * 11. Submit Quotation for Approval
  * POST /api/quotations/{id}/submit-for-approval
  * @param {number|string} id

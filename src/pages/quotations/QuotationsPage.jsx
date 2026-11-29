@@ -241,7 +241,7 @@ export default function QuotationsPage() {
                   type="button"
                   onClick={() => navigate(`/quotations/${row.id}/new-revision`)}
                   className="p-1.5 rounded-lg text-text-muted hover:text-primary hover:bg-surface transition-colors cursor-pointer"
-                  title={row.status === 'Draft' ? 'Edit latest Draft quotation' : 'Create New Revision'}
+                  title={row.status === 'Draft' ? 'Edit Draft' : 'New Revision'}
                 >
                   <IconEdit size={15} />
                 </button>
