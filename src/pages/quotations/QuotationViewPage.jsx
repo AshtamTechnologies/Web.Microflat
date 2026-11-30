@@ -4,7 +4,7 @@
  * Route: /quotations/:id
  */
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { triggerPdfDownload } from '../../utils/fileHelpers';
@@ -111,6 +111,20 @@ export default function QuotationViewPage() {
     return () => {
       isMounted = false;
     };
+  }, [id, fetchQuotationDetail]);
+
+  const handleRefreshDetail = useCallback(async () => {
+    if (!id || !fetchQuotationDetail) return null;
+    try {
+      const res = await fetchQuotationDetail(id);
+      if (res) {
+        setQuotationDetail(res);
+      }
+      return res;
+    } catch (err) {
+      console.error('Failed to refresh quotation detail:', err);
+      return null;
+    }
   }, [id, fetchQuotationDetail]);
 
   const cachedQuotation = getQuotationById(id);
@@ -1806,6 +1820,7 @@ export default function QuotationViewPage() {
       <AddNegotiationModal
         isOpen={isNegModalOpen}
         onClose={() => setIsNegModalOpen(false)}
+        onSuccess={handleRefreshDetail}
         quotation={enhancedQuotation || quotation}
       />
 
@@ -1815,6 +1830,7 @@ export default function QuotationViewPage() {
           setIsEditNegModalOpen(false);
           setEditingStage(null);
         }}
+        onSuccess={handleRefreshDetail}
         stage={editingStage}
         quotation={enhancedQuotation || quotation}
       />
@@ -1828,6 +1844,7 @@ export default function QuotationViewPage() {
         onConfirm={async () => {
           if (deletingStage && quotation) {
             await deleteNegotiationStage(quotation.id, deletingStage.id || deletingStage.stageId);
+            await handleRefreshDetail();
           }
           setIsDeleteNegModalOpen(false);
           setDeletingStage(null);
@@ -1841,6 +1858,7 @@ export default function QuotationViewPage() {
       <UploadDocumentModal
         isOpen={isDocModalOpen}
         onClose={() => setIsDocModalOpen(false)}
+        onSuccess={handleRefreshDetail}
         quotation={quotation}
       />
 

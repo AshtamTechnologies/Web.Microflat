@@ -33,6 +33,7 @@ import {
   TableContainer,
   Th,
   Badge,
+  DocumentUploader,
 } from '../../components/ui';
 import {
   IconBack,
@@ -2206,43 +2207,44 @@ export default function ProductFormPage() {
           className="space-y-4"
         >
           <div className="space-y-3">
-            <SearchableSelect
-              id="draftDocTypeId"
-              name="documentTypeId"
-              label="Document Type"
+            <DocumentUploader
+              label="Attachment File"
               required
-              value={attachmentForm.documentTypeId || ''}
-              onChange={(e) => {
-                const val = extractVal(e);
-                setAttachmentForm({
-                  ...attachmentForm,
-                  documentTypeId: val ? Number(val) : '',
-                });
-              }}
+              showDocTypeSelect={true}
+              docTypeLabel="Document Type"
+              moduleFilter="PRODUCT"
               options={docTypeOptions}
-              placeholder="Select Document Type"
+              selectedDocTypeId={attachmentForm.documentTypeId}
+              onDocTypeChange={(val) => {
+                setAttachmentForm((prev) => ({
+                  ...prev,
+                  documentTypeId: val ? Number(val) : '',
+                }));
+              }}
+              value={
+                attachmentForm.file
+                  ? {
+                      fileName: attachmentForm.file.name,
+                      fileSize: `${Math.round(attachmentForm.file.size / 1024)} KB`,
+                      documentType: docTypeOptions.find((d) => String(d.value) === String(attachmentForm.documentTypeId))?.label || 'Product Document',
+                      file: attachmentForm.file,
+                    }
+                  : null
+              }
+              onChange={(val) => {
+                if (!val) {
+                  setAttachmentForm((prev) => ({ ...prev, file: null }));
+                } else {
+                  setAttachmentForm((prev) => ({
+                    ...prev,
+                    file: val.file,
+                    documentName: prev.documentName || val.fileName?.replace(/\.[^/.]+$/, ''),
+                    documentTitle: prev.documentTitle || val.fileName?.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '),
+                  }));
+                }
+              }}
+              compact={true}
             />
-
-            <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
-                Attachment File <span className="text-danger">*</span>
-              </label>
-              <input
-                type="file"
-                required
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    setAttachmentForm((prev) => ({
-                      ...prev,
-                      file: f,
-                      documentName: prev.documentName || f.name.replace(/\.[^/.]+$/, ''),
-                    }));
-                  }
-                }}
-                className="w-full text-xs text-text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
-              />
-            </div>
 
             <Input
               id="draftDocTitle"

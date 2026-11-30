@@ -11,8 +11,9 @@ import {
 import { useQuotationsContext } from '../../../context/QuotationsContext';
 import { IconUploadCloud } from '../../../constants/icons';
 
-export default function UploadDocumentModal({ isOpen, onClose, quotation }) {
+export default function UploadDocumentModal({ isOpen, onClose, onSuccess, quotation }) {
   const { uploadDocument } = useQuotationsContext();
+  const [isUploading, setIsUploading] = useState(false);
   const [fileData, setFileData] = useState(null);
   const [fileError, setFileError] = useState('');
   const [revisionNo, setRevisionNo] = useState(
@@ -34,7 +35,7 @@ export default function UploadDocumentModal({ isOpen, onClose, quotation }) {
     })),
   ];
 
-  function handleUpload() {
+  async function handleUpload() {
     if (!quotation) return;
     if (!fileData) {
       setFileError('Please select or upload a document file.');
@@ -42,21 +43,33 @@ export default function UploadDocumentModal({ isOpen, onClose, quotation }) {
       return;
     }
 
-    uploadDocument(quotation.id, {
-      fileName: fileData.fileName,
-      documentTypeId: fileData.documentTypeId || null,
-      documentType: fileData.documentTypeName || 'Quotation Document',
-      documentTypeName: fileData.documentTypeName || 'Quotation Document',
-      revisionNo: Number(revisionNo),
-      linkedStage: stage,
-      fileSize: fileData.fileSize || '320 KB',
-      file: fileData.file || null,
-      remarks,
-    });
-    setFileData(null);
-    setRemarks('');
-    setFileError('');
-    onClose();
+    try {
+      setIsUploading(true);
+      await uploadDocument(quotation.id, {
+        fileName: fileData.fileName,
+        documentTypeId: fileData.documentTypeId || null,
+        documentType: fileData.documentTypeName || 'Quotation Document',
+        documentTypeName: fileData.documentTypeName || 'Quotation Document',
+        revisionNo: Number(revisionNo),
+        linkedStage: stage,
+        fileSize: fileData.fileSize || '320 KB',
+        file: fileData.file || null,
+        remarks,
+      }, revisionNo);
+
+      if (onSuccess) {
+        await onSuccess();
+      }
+
+      setFileData(null);
+      setRemarks('');
+      setFileError('');
+      onClose();
+    } catch (err) {
+      console.error('Failed to upload document:', err);
+    } finally {
+      setIsUploading(false);
+    }
   }
 
   return (
@@ -108,10 +121,10 @@ export default function UploadDocumentModal({ isOpen, onClose, quotation }) {
           <Button
             variant="primary"
             onClick={handleUpload}
-            disabled={!fileData}
+            disabled={!fileData || isUploading}
             icon={<IconUploadCloud size={15} />}
           >
-            Upload Document
+            {isUploading ? 'Uploading...' : 'Upload Document'}
           </Button>
         </div>
       </div>
