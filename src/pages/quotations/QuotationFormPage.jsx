@@ -2040,11 +2040,12 @@ export default function QuotationFormPage() {
       }
     } catch (err) {
       console.error('Failed to save quotation:', err);
-      toast.error(
-        revisionCreated
-          ? `Revision created, but its product and pricing changes were not saved: ${err?.message || 'Please retry Save as Draft.'}`
-          : err?.message || 'Failed to save quotation. Please try again.'
-      );
+      if (isRevisionMode && revisionCreated) {
+        toast.error('Revision was created but some details could not be saved. Please review and save again.');
+        navigate(`/quotations/${targetQuotation.id}`);
+      } else {
+        toast.error(err?.message || 'Failed to save quotation. Please try again.');
+      }
     } finally {
       setIsSubmitting(false);
     }

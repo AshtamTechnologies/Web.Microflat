@@ -13,7 +13,7 @@ import { useQuotationsContext } from '../../../context/QuotationsContext';
 import { quotationService } from '../../../services';
 import { IconInfo } from '../../../constants/icons';
 
-export default function RecordPOModal({ isOpen, onClose, quotation }) {
+export default function RecordPOModal({ isOpen, onClose, quotation, onSuccess }) {
   const { recordClientPO, lookups } = useQuotationsContext();
 
   const isExistingPo = Boolean(
@@ -125,7 +125,7 @@ export default function RecordPOModal({ isOpen, onClose, quotation }) {
 
     try {
       setIsSaving(true);
-      await recordClientPO(quotation.id, {
+      const saved = await recordClientPO(quotation.id, {
         poNumber: poNumber.trim(),
         receivedOn,
         poReceivedDate: receivedOn,
@@ -138,7 +138,8 @@ export default function RecordPOModal({ isOpen, onClose, quotation }) {
         remarks: remarks.trim(),
         poRemarks: remarks.trim(),
       });
-      onClose();
+      if (onSuccess) onSuccess(saved);
+      onClose(true, saved);
     } catch (err) {
       toast.error(err?.message || 'Failed to record customer PO.');
     } finally {
