@@ -11,7 +11,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ArrowUpDown,
   SearchX,
   Eye,
 } from 'lucide-react';
@@ -177,6 +176,7 @@ export default function ReportTable({
             }}
             className="text-primary hover:bg-primary/10 flex items-center justify-center p-1.5 h-7 w-7 rounded-md mx-auto"
             title="View Record Details"
+            aria-label="View record details"
           >
             <Eye size={15} />
           </Button>
@@ -224,10 +224,15 @@ export default function ReportTable({
     if (!viewRow) return [];
 
     const fieldMap = new Map();
-    const sourceCols = allColumns && allColumns.length > 0 ? allColumns : columns;
 
-    sourceCols.forEach((col) => {
-      if (col.key === '__actions' || col.key === 'actions') return;
+    // 1. First include all explicit columns from allColumns and columns
+    const combinedCols = [
+      ...(columns || []),
+      ...(allColumns || []),
+    ];
+
+    combinedCols.forEach((col) => {
+      if (!col || col.key === '__actions' || col.key === 'actions' || fieldMap.has(col.key)) return;
       fieldMap.set(col.key, {
         key: col.key,
         label: col.label || col.key,
@@ -236,23 +241,57 @@ export default function ReportTable({
       });
     });
 
+    // 2. Discover any additional properties returned by the backend API
     const skipKeys = new Set([
-      'id', 'moduleId', 'referenceId', 'assignedToUserId', 'initiatedBy', 
-      'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
+      'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
+      'initiatedBy', 'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
       'actionedBy', 'actionedOnBehalfOf', '__actions', 'actions'
     ]);
 
     Object.keys(viewRow).forEach((key) => {
-      if (!fieldMap.has(key) && !skipKeys.has(key) && viewRow[key] !== null && viewRow[key] !== undefined && viewRow[key] !== '') {
+      if (!fieldMap.has(key) && !skipKeys.has(key)) {
+        const raw = viewRow[key];
+        if (typeof raw === 'function') return;
+
         const label = key
           .replace(/([A-Z])/g, ' $1')
           .replace(/^./, (s) => s.toUpperCase())
           .trim();
+
+        let rendered = '—';
+        if (raw !== null && raw !== undefined && raw !== '') {
+          if (typeof raw === 'number') {
+            const k = key.toLowerCase();
+            if (k.includes('value') || k.includes('amount') || k.includes('cost') || k.includes('price') || k.includes('revenue') || k.includes('rate')) {
+              rendered = `₹${raw.toLocaleString('en-IN')}`;
+            } else if (k.includes('percent')) {
+              rendered = `${raw}%`;
+            } else {
+              rendered = raw.toLocaleString('en-IN');
+            }
+          } else if (typeof raw === 'boolean') {
+            rendered = raw ? 'Yes' : 'No';
+          } else if (typeof raw === 'string') {
+            const k = key.toLowerCase();
+            if (k.includes('date') || k.endsWith('on')) {
+              rendered = formatDate(raw);
+            } else {
+              rendered = raw;
+            }
+          } else if (Array.isArray(raw)) {
+            rendered = `${raw.length} item(s)`;
+          } else if (typeof raw === 'object') {
+            rendered = JSON.stringify(raw);
+          } else {
+            rendered = String(raw);
+          }
+        }
+
         fieldMap.set(key, {
           key,
           label,
-          rendered: String(viewRow[key]),
-          raw: viewRow[key],
+          rendered,
+          raw,
         });
       }
     });
@@ -310,7 +349,7 @@ export default function ReportTable({
                   return (
                     <Th
                       key={col.key || idx}
-                      className={`select-none group/th transition-colors hover:bg-surface/80 ${
+                      className={`select-none group/th transition-colors bg-surface/90 border-b border-border text-xs font-semibold uppercase tracking-wider text-text-muted hover:bg-surface/80 ${
                         isAction ? 'cursor-default' : 'cursor-pointer'
                       }`}
                       style={{ width: `${currentWidth}px`, minWidth: `${currentWidth}px` }}
@@ -339,7 +378,10 @@ export default function ReportTable({
                                 <ChevronDown size={14} className="text-primary" />
                               )
                             ) : (
-                              <ArrowUpDown size={12} className="opacity-0 group-hover/th:opacity-60 transition-opacity" />
+                              <span className="flex flex-col items-center -space-y-1.5 opacity-40 group-hover/th:opacity-90 group-hover/th:text-heading transition-all">
+                                <ChevronUp size={11} />
+                                <ChevronDown size={11} />
+                              </span>
                             )}
                           </span>
                         )}
@@ -384,7 +426,7 @@ export default function ReportTable({
                         <Td
                           key={col.key || cIdx}
                           style={{ width: `${currentWidth}px`, minWidth: `${currentWidth}px` }}
-                          className={`py-3 px-4 sm:px-5 text-xs ${
+                          className={`py-3 px-4 sm:px-5 text-xs text-text border-b border-border/70 ${
                             col.align === 'right'
                               ? 'text-right'
                               : col.align === 'center'
