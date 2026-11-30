@@ -5,7 +5,6 @@
  */
 
 import React, { useMemo } from 'react';
-import PropTypes from 'prop-types';
 import { Search, Filter, RotateCcw } from 'lucide-react';
 import {
   Card,
@@ -236,23 +235,3 @@ export default function ReportFilterBar({
     </Card>
   );
 }
-
-ReportFilterBar.propTypes = {
-  filters: PropTypes.arrayOf(
-    PropTypes.shape({
-      type: PropTypes.oneOf(['search', 'daterange', 'financialYear', 'month', 'select', 'checkbox', 'boolean']).isRequired,
-      key: PropTypes.string,
-      fromKey: PropTypes.string,
-      toKey: PropTypes.string,
-      label: PropTypes.string,
-      placeholder: PropTypes.string,
-      options: PropTypes.array,
-    })
-  ),
-  values: PropTypes.object,
-  onChange: PropTypes.func,
-  onApply: PropTypes.func,
-  onReset: PropTypes.func,
-  isLoading: PropTypes.bool,
-  className: PropTypes.string,
-};

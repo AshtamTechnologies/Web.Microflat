@@ -1,57 +1,56 @@
 /**
  * src/components/reports/ReportExportButton.jsx
- * Reusable CSV export button for report data.
- * Converts report datasets into CSV format and triggers a browser download.
+ * Reusable Native Excel (.xlsx) & CSV export button for report data.
+ * Exports formatted full report datasets using SheetJS (xlsx) for direct Excel compatibility.
  */
 
-import React from 'react';
-import PropTypes from 'prop-types';
-import { Download } from 'lucide-react';
+import React, { useState } from 'react';
+import * as XLSX from 'xlsx';
+import { FileSpreadsheet } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Button } from '../ui';
 import { formatDate } from '../../utils/dateUtils';
 import { formatNumber } from '../../utils/format';
 
 /**
- * Converts a cell value into a clean CSV cell string.
+ * Formats cell values cleanly for Excel sheets.
  */
-function formatCsvCell(column, row) {
-  const value = row[column.key];
+function formatCellForExcel(column, row) {
+  const rawValue = row[column.key];
+  const value = typeof column.formatValue === 'function' ? column.formatValue(rawValue, row) : rawValue;
 
-  if (value === null || value === undefined) {
-    return '""';
+  if (value === null || value === undefined || value === '') {
+    return '';
   }
 
-  let cellStr = '';
-
   switch (column.format) {
-    case 'currency':
-      cellStr = typeof value === 'number' ? String(value) : String(value).replace(/[₹$,]/g, '').trim();
-      break;
+    case 'currency': {
+      if (typeof value === 'number') return value;
+      const parsed = parseFloat(String(value).replace(/[₹$,]/g, '').trim());
+      return isNaN(parsed) ? String(value) : parsed;
+    }
 
-    case 'number':
-      cellStr = String(value);
-      break;
+    case 'number': {
+      if (typeof value === 'number') return value;
+      const parsed = parseFloat(String(value).replace(/,/g, '').trim());
+      return isNaN(parsed) ? String(value) : parsed;
+    }
 
-    case 'percent':
-      cellStr = typeof value === 'string' && value.endsWith('%') ? value : `${value}%`;
-      break;
+    case 'percent': {
+      if (typeof value === 'number') return value;
+      const parsed = parseFloat(String(value).replace(/%/g, '').trim());
+      return isNaN(parsed) ? String(value) : `${parsed}%`;
+    }
 
     case 'date':
-      cellStr = formatDate(value);
-      break;
+      return formatDate(value);
 
     default:
       if (typeof value === 'object') {
-        cellStr = JSON.stringify(value);
-      } else {
-        cellStr = String(value);
+        return JSON.stringify(value);
       }
-      break;
+      return String(value);
   }
-
-  // Escape double quotes by doubling them
-  const escaped = cellStr.replace(/"/g, '""');
-  return `"${escaped}"`;
 }
 
 export default function ReportExportButton({
@@ -60,38 +59,82 @@ export default function ReportExportButton({
   filename = 'report',
   disabled = false,
   className = '',
+  onExportAll = null,
+  format = 'xlsx', // 'xlsx' | 'csv'
   children,
 }) {
-  const handleExport = () => {
-    if (!data || data.length === 0 || !columns || columns.length === 0) return;
+  const [isExporting, setIsExporting] = useState(false);
 
-    // Header row
-    const headerRow = columns
-      .map((col) => `"${String(col.label || col.key).replace(/"/g, '""')}"`)
-      .join(',');
+  const handleExport = async () => {
+    let exportRows = data;
 
-    // Data rows
-    const dataRows = data.map((row) =>
-      columns.map((col) => formatCsvCell(col, row)).join(',')
-    );
+    // If a full-fetch callback is provided, retrieve all records
+    if (typeof onExportAll === 'function') {
+      try {
+        setIsExporting(true);
+        const fullData = await onExportAll();
+        if (Array.isArray(fullData) && fullData.length > 0) {
+          exportRows = fullData;
+        }
+      } catch (err) {
+        console.warn('Failed to fetch full report for export, falling back to current page:', err);
+        toast.error('Could not fetch complete dataset; exporting visible records.');
+      } finally {
+        setIsExporting(false);
+      }
+    }
 
-    // Combine with UTF-8 BOM for Excel compatibility
-    const csvContent = '\uFEFF' + [headerRow, ...dataRows].join('\r\n');
+    if (!exportRows || exportRows.length === 0 || !columns || columns.length === 0) {
+      toast.error('No records available to export.');
+      return;
+    }
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+    const cleanFilename =
+      String(filename)
+        .trim()
+        .replace(/\.(xlsx|csv|xls)$/i, '') || 'report';
 
-    const cleanFilename = String(filename).trim().replace(/\.csv$/i, '') || 'report';
-    link.setAttribute('href', url);
-    link.setAttribute('download', `${cleanFilename}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    try {
+      // Build headers & data matrix
+      const headers = columns.map((col) => String(col.label || col.key));
+      const rowsMatrix = exportRows.map((row) =>
+        columns.map((col) => formatCellForExcel(col, row))
+      );
+
+      // Create Worksheet
+      const wsData = [headers, ...rowsMatrix];
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+      // Auto-fit column widths
+      const colWidths = columns.map((col, cIdx) => {
+        let maxLen = String(col.label || col.key).length;
+        for (let rIdx = 0; rIdx < Math.min(exportRows.length, 50); rIdx++) {
+          const val = rowsMatrix[rIdx]?.[cIdx];
+          const len = val !== null && val !== undefined ? String(val).length : 0;
+          if (len > maxLen) maxLen = len;
+        }
+        return { wch: Math.min(Math.max(maxLen + 3, 12), 40) };
+      });
+      ws['!cols'] = colWidths;
+
+      // Create Workbook
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Report Data');
+
+      if (format === 'csv') {
+        XLSX.writeFile(wb, `${cleanFilename}.csv`, { bookType: 'csv' });
+      } else {
+        XLSX.writeFile(wb, `${cleanFilename}.xlsx`, { bookType: 'xlsx' });
+      }
+
+      toast.success(`Exported ${exportRows.length} records to Excel`);
+    } catch (err) {
+      console.error('Export failed:', err);
+      toast.error('Failed to export Excel file.');
+    }
   };
 
-  const isButtonDisabled = disabled || !data || data.length === 0;
+  const isButtonDisabled = disabled || isExporting || (!data || data.length === 0);
 
   return (
     <Button
@@ -99,26 +142,12 @@ export default function ReportExportButton({
       variant="secondary"
       size="sm"
       disabled={isButtonDisabled}
+      loading={isExporting}
       onClick={handleExport}
-      icon={<Download size={14} />}
+      icon={isExporting ? undefined : <FileSpreadsheet size={15} className="text-emerald-600" />}
       className={className}
     >
-      {children || 'Export CSV'}
+      {isExporting ? 'Exporting...' : children || 'Export Excel'}
     </Button>
   );
 }
-
-ReportExportButton.propTypes = {
-  data: PropTypes.array,
-  columns: PropTypes.arrayOf(
-    PropTypes.shape({
-      key: PropTypes.string.isRequired,
-      label: PropTypes.string.isRequired,
-      format: PropTypes.string,
-    })
-  ).isRequired,
-  filename: PropTypes.string,
-  disabled: PropTypes.bool,
-  className: PropTypes.string,
-  children: PropTypes.node,
-};
