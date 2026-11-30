@@ -74,10 +74,17 @@ export default function DocumentUploader({
       }));
     }
 
-    // 1. Filter only active document types
-    const activeList = (documentTypes || []).filter(
-      (dt) => dt.isActive === true || dt.isActive === 'true' || dt.isActive === undefined
-    );
+    // 1. Filter only active document types that can accept attachment uploads
+    const activeList = (documentTypes || []).filter((dt) => {
+      const isActive = dt.isActive === true || dt.isActive === 'true' || dt.isActive === undefined;
+      if (!isActive) return false;
+      // Filter out types explicitly marked as not an attachment
+      if (dt.isAttachment === false || dt.isAttachment === 'false') return false;
+      // If upload rules are required (e.g. allowedExtensions), ensure it's not a non-uploadable system entity
+      const hasExtensions = dt.allowedExtensions || (Array.isArray(dt.allowedExtensionList) && dt.allowedExtensionList.length > 0);
+      if (dt.hasUploadRules === false) return false;
+      return true;
+    });
 
     // 2. Strict module filtering (e.g. for PO, only show PO module document types)
     let filteredList = activeList;
