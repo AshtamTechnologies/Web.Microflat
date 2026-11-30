@@ -94,16 +94,36 @@ export default function CommercialTermsSelect({
       });
   }, [termsList]);
 
-  // Selected values array normalized, filtering out legacy raw HTML markup
+  // Selected values array normalized, resolving termCode, termName, or IDs to option labels
   const selectedValues = useMemo(() => {
     const rawArr = Array.isArray(value) ? value : value ? [value] : [];
-    return rawArr.filter((v) => {
+    const filtered = rawArr.filter((v) => {
       if (typeof v === 'string') {
         return !isHtmlMarkup(v);
       }
       return Boolean(v);
     });
-  }, [value]);
+
+    return filtered.map((v) => {
+      const vStr = typeof v === 'object' && v !== null ? (v.value || v.termCode || v.termName || v.label || '') : String(v).trim();
+      // Try finding direct option value match
+      const directMatch = options.find((o) => o.value === vStr || o.label === vStr);
+      if (directMatch) return directMatch.value;
+
+      // Try matching by termCode, termName, or ID
+      const matched = options.find((o) => {
+        const rawObj = o.raw || {};
+        return (
+          o.termCode?.toLowerCase() === vStr.toLowerCase() ||
+          o.termName?.toLowerCase() === vStr.toLowerCase() ||
+          String(rawObj.id || rawObj.paymentTermId || rawObj.deliveryTermId) === vStr ||
+          o.value?.toLowerCase().includes(vStr.toLowerCase())
+        );
+      });
+
+      return matched ? matched.value : vStr;
+    });
+  }, [value, options]);
 
   function handleTagInfo(optOrVal) {
     if (!optOrVal) return;

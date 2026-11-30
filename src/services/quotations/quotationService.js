@@ -416,6 +416,35 @@ export async function deleteQuotationDocument(docId) {
   }
 }
 
+/**
+ * 15b. Download Quotation Document
+ * GET /api/quotation-documents/{id}/download
+ * @param {number|string} docId
+ * @param {string} [fileName]
+ */
+export async function downloadQuotationDocument(docId, fileName = 'quotation-document.pdf') {
+  try {
+    const validId = cleanId(docId);
+    const response = await axiosInstance.get(QUOTATION_ENDPOINTS.DOCUMENT_DOWNLOAD(validId), {
+      responseType: 'blob',
+    });
+    const blob = new Blob([response.data], {
+      type: response.headers['content-type'] || 'application/octet-stream',
+    });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    return true;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
 /* =====================================================================
  * Task 61: Customer PO Recording & PO Inspection
  * ===================================================================== */

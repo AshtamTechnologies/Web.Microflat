@@ -84,7 +84,7 @@ export default function UploadDocumentModal({ isOpen, onClose, onSuccess, quotat
           label="Document Attachment"
           showDocTypeSelect={true}
           moduleFilter="QUOTATION"
-          defaultDocTypeKeyword="Quotation"
+          defaultDocTypeKeyword="Signed Quotation"
           value={fileData}
           onChange={(val) => {
             setFileData(val);
