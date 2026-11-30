@@ -76,40 +76,8 @@ export function Th({
       style={style}
       {...rest}
     >
-      <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-        <div className="flex-1 min-w-0 overflow-hidden">{children}</div>
-
-        {/* Visible Column Resize Grip Button */}
-        {resizeHandler && (
-          <div
-            onMouseDown={resizeHandler}
-            onTouchStart={resizeHandler}
-            title="Drag to resize column"
-            className={[
-              'shrink-0 flex items-center justify-center cursor-col-resize select-none touch-none',
-              'w-5 h-6 -mr-2 px-0.5 rounded transition-colors duration-100',
-              isResizing
-                ? 'text-primary bg-primary/20'
-                : 'text-text-muted/40 hover:text-primary hover:bg-border/60 group-hover/th:text-text-muted',
-            ].join(' ')}
-            aria-hidden="true"
-          >
-            <svg
-              width="6"
-              height="12"
-              viewBox="0 0 6 12"
-              fill="currentColor"
-              className="opacity-70 group-hover/th:opacity-100"
-            >
-              <circle cx="1.5" cy="2" r="1" />
-              <circle cx="1.5" cy="6" r="1" />
-              <circle cx="1.5" cy="10" r="1" />
-              <circle cx="4.5" cy="2" r="1" />
-              <circle cx="4.5" cy="6" r="1" />
-              <circle cx="4.5" cy="10" r="1" />
-            </svg>
-          </div>
-        )}
+      <div className="w-full min-w-0">
+        {children}
       </div>
 
       {/* Hit area drag bar centered over the cell boundary */}
@@ -117,7 +85,8 @@ export function Th({
         <span
           onMouseDown={resizeHandler}
           onTouchStart={resizeHandler}
-          className="absolute right-0 top-0 h-full w-4 -mr-2 cursor-col-resize select-none touch-none z-10 flex justify-center"
+          title="Drag to resize column"
+          className="absolute right-0 top-0 h-full w-4 -mr-2 cursor-col-resize select-none touch-none z-10 flex items-center justify-center group/resize"
           aria-hidden="true"
         >
           <span
@@ -125,7 +94,7 @@ export function Th({
               'h-full transition-colors duration-100',
               isResizing
                 ? 'w-[3px] bg-primary shadow-xs'
-                : 'w-[2px] bg-transparent group-hover/th:bg-border hover:bg-primary',
+                : 'w-[2px] bg-transparent group-hover/th:bg-border/80 hover:bg-primary',
             ].join(' ')}
           />
         </span>
