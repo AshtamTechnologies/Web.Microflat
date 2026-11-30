@@ -50,6 +50,7 @@ import {
   IconAdd,
   IconMeeting,
   IconCreditCard,
+  IconChartBar,
   IconEmailTemplates, IconMyQueue,
 } from '../constants/icons';
 
@@ -216,6 +217,12 @@ const navigation = [
             roles: ['ADMIN', 'MANAGER', 'USER', 'PROCUREMENT'],
           },
         ],
+      },
+      {
+        label: 'Reports',
+        icon: IconChartBar,
+        path: '/reports',
+        roles: ['ADMIN', 'MANAGER', 'USER', 'PROCUREMENT'],
       },
     ],
   },

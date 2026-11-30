@@ -99,6 +99,8 @@ import * as mockDeals from './deals/dealService.mock';
 import * as realInquiries from './inquiries/inquiryService';
 import * as mockInquiries from './inquiries/inquiryService.mock';
 
+import * as realReports from './reports/reportService';
+
 const useMock = import.meta.env.VITE_USE_MOCK_API === 'true';
 
 export const authService = useMock ? mockAuth : realAuth;
@@ -135,4 +137,5 @@ export { delegationService };
 export { geographyService };
 export { meetingsService };
 export { projectService };
+export const reportService = realReports;
 export const isMockApi = useMock;

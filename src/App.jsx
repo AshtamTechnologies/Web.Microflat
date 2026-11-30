@@ -125,6 +125,8 @@ import CompanyBankDetailsFormPage from './pages/companyBankDetails/CompanyBankDe
 import CompanyBankDetailsViewPage from './pages/companyBankDetails/CompanyBankDetailsViewPage';
 import { CompanyBankDetailsProvider } from './context/CompanyBankDetailsContext';
 import { ProcessFlowProvider } from './context/ProcessFlowContext';
+import ReportsHubPage from './pages/reports/ReportsHubPage';
+import ReportPlaceholderPage from './pages/reports/ReportPlaceholderPage';
 import ScrollToTop from './components/common/ScrollToTop';
 import { GlobalTooltip } from './components/ui';
 
@@ -337,6 +339,30 @@ export default function App() {
               <Route path="/products/new" element={<ProductFormPage />} />
               <Route path="/products/:id" element={<ProductViewPage />} />
               <Route path="/products/:id/edit" element={<ProductFormPage />} />
+
+              {/* Reports Routes */}
+              <Route path="/reports" element={<ReportsHubPage />} />
+              <Route path="/reports/inquiry-register" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/pending-follow-up" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/sales-funnel" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/lost-business" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/lead-source-performance" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/deal-pipeline" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/quotation-register" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/price-discount" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/order-book" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/pending-delivery" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/product-sales" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/tax-summary" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/client-business" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/salesperson-scorecard" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/project-status" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/project-cost" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/pending-approvals" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/approval-history" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/client-directory" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/vendor-compliance" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/product-catalogue" element={<ReportPlaceholderPage />} />
 
               {/* Configuration Routes */}
               <Route path="/configuration/series" element={<Navigate to="/configuration/series/po" replace />} />

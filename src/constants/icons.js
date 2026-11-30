@@ -36,6 +36,7 @@ import {
   Workflow,
   Sliders,
   Award,
+  BarChart3,
 
   // ── Action Icons ──
   Plus,
@@ -182,6 +183,7 @@ export const IconSalesOrder = ClipboardCheck;
 export const IconProject = FolderKanban;
 export const IconProduct = PackageCheck;
 export const IconDashboard = LayoutDashboard;
+export const IconChartBar = BarChart3;
 export const IconDashboardImage = createImageIcon(DashboardIconImg, 'Dashboard');
 export const IconUsers = Users;
 export const IconUsersImage = createImageIcon(UserIconImg, 'Users');
