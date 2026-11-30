@@ -127,7 +127,16 @@ export default function CompanyBankDetailsViewPage({ companyId: propCompanyId, e
           try {
             const freshAccount = await companyService.getCompanyBankDetailById(targetBankId);
             if (freshAccount && isMounted) {
-              setSingleBankDetail(freshAccount);
+              let atts = freshAccount.attachments || [];
+              if (!atts.length) {
+                try {
+                  const fetchedAtts = await companyService.getBankAttachments(targetBankId);
+                  if (fetchedAtts?.length) atts = fetchedAtts;
+                } catch (e) {
+                  // ignore
+                }
+              }
+              setSingleBankDetail({ ...freshAccount, attachments: atts });
               setSelectedBankId(String(freshAccount.companyBankDetailId || freshAccount.id));
             }
           } catch (e) {
@@ -217,12 +226,58 @@ export default function CompanyBankDetailsViewPage({ companyId: propCompanyId, e
       // Fetch GET /api/company-bank-details/{id}
       const fresh = await companyService.getCompanyBankDetailById(accId);
       if (fresh) {
-        setSingleBankDetail(fresh);
+        let atts = fresh.attachments || [];
+        if (!atts.length) {
+          try {
+            const fetchedAtts = await companyService.getBankAttachments(accId);
+            if (fetchedAtts?.length) atts = fetchedAtts;
+          } catch (e) {
+            // ignore
+          }
+        }
+        setSingleBankDetail({ ...fresh, attachments: atts });
       }
     } catch {
       /* ignore */
     }
   }, []);
+
+  // Ensure bank details & attachments are fetched whenever selectedBankId changes
+  useEffect(() => {
+    let isMounted = true;
+    if (!selectedBankId) return;
+
+    // Check if we already have the fresh singleBankDetail with attachments loaded for selectedBankId
+    const currentId = String(singleBankDetail?.companyBankDetailId || singleBankDetail?.bankDetailId || singleBankDetail?.id || '');
+    if (currentId === String(selectedBankId) && Array.isArray(singleBankDetail?.attachments) && singleBankDetail.attachments.length > 0) {
+      return;
+    }
+
+    async function fetchAccountDetails() {
+      try {
+        const fresh = await companyService.getCompanyBankDetailById(selectedBankId);
+        let atts = fresh?.attachments || [];
+        if (!atts.length) {
+          try {
+            const fetchedAtts = await companyService.getBankAttachments(selectedBankId);
+            if (fetchedAtts?.length) atts = fetchedAtts;
+          } catch (e) {
+            // ignore
+          }
+        }
+        if (fresh && isMounted) {
+          setSingleBankDetail({ ...fresh, attachments: atts });
+        }
+      } catch (err) {
+        console.warn('Failed to fetch selected bank details:', err);
+      }
+    }
+
+    fetchAccountDetails();
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedBankId]);
 
   const selectedAccount = useMemo(() => {
     if (singleBankDetail && (String(singleBankDetail.companyBankDetailId) === String(selectedBankId) || String(singleBankDetail.id) === String(selectedBankId))) {

@@ -50,6 +50,8 @@ import {
   Th,
   PageHeader,
   IconButton,
+  DocumentUploader,
+  ConfirmModal,
 } from '../../components/ui';
 
 import { useCompanyContext } from '../../context/CompanyContext';
@@ -168,7 +170,7 @@ export default function CompanyBankDetailsFormPage({ companyId: propCompanyId, e
   const [viewingAttachmentsRow, setViewingAttachmentsRow] = useState(null);
   const [previewingFile, setPreviewingFile] = useState(null);
   const [selectedDocType, setSelectedDocType] = useState('Bank Cancelled Cheque');
-  const fileInputRef = useRef(null);
+  const [attachmentToDelete, setAttachmentToDelete] = useState(null);
 
   // Load existing bank accounts and company profile via API on mount / change
   useEffect(() => {
@@ -282,25 +284,42 @@ export default function CompanyBankDetailsFormPage({ companyId: propCompanyId, e
     };
   }, [queryBankId, routeCompanyId]);
 
-  // Document types for SearchableSelect
+  // Document types for DocumentUploader / SearchableSelect
   const documentTypeOptions = useMemo(() => {
     if (lookups.documentTypes && lookups.documentTypes.length > 0) {
       return lookups.documentTypes.map((dt) => ({
-        value: String(dt.id),
-        label: dt.documentTypeName,
+        value: String(dt.id || dt.documentTypeId),
+        label: dt.documentTypeName || dt.typeName || dt.label,
+        id: dt.id || dt.documentTypeId,
+        moduleId: dt.moduleId,
+        moduleCode: dt.moduleCode,
+        allowedExtensions: dt.allowedExtensions || '.pdf,.png,.jpg,.jpeg,.webp',
+        allowedExtensionList: dt.allowedExtensionList,
+        maxFileSizeMB: dt.maxFileSizeMB || dt.maxSizeMB || 10,
       }));
     }
-    return BANK_DOCUMENT_TYPE_OPTIONS;
+    return BANK_DOCUMENT_TYPE_OPTIONS.map((opt, idx) => ({
+      value: String(opt.id || opt.value || 20 + idx),
+      label: opt.label || opt.value,
+      id: opt.id || 20 + idx,
+      allowedExtensions: '.pdf,.png,.jpg,.jpeg,.webp',
+      allowedExtensionList: ['.pdf', '.png', '.jpg', '.jpeg', '.webp'],
+      maxFileSizeMB: 10,
+    }));
   }, [lookups.documentTypes]);
 
   // Config for currently selected document type
   const currentDocTypeConfig = useMemo(() => {
-    return (lookups.documentTypes || []).find(
-      (d) =>
-        String(d.id) === String(selectedDocType) ||
-        d.documentTypeName?.toLowerCase() === String(selectedDocType).toLowerCase()
+    return (
+      (lookups.documentTypes || []).find(
+        (d) =>
+          String(d.id) === String(selectedDocType) ||
+          d.documentTypeName?.toLowerCase() === String(selectedDocType).toLowerCase()
+      ) ||
+      documentTypeOptions.find((d) => String(d.value) === String(selectedDocType)) ||
+      null
     );
-  }, [lookups.documentTypes, selectedDocType]);
+  }, [lookups.documentTypes, documentTypeOptions, selectedDocType]);
 
   // Account types for SearchableSelect
   const accountTypeOptions = useMemo(() => {
@@ -642,44 +661,88 @@ export default function CompanyBankDetailsFormPage({ companyId: propCompanyId, e
     }
   };
 
-  const handleFileUpload = (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
+  const handleFilesAdded = (filesOrItems) => {
+    const list = Array.from(filesOrItems || []);
+    if (!list.length) return;
 
-    // Resolve documentTypeId from lookups
+    // Resolve documentTypeId from lookups or options
     const matchedDoc = (lookups.documentTypes || []).find(
       (d) =>
         String(d.id) === String(selectedDocType) ||
         d.documentTypeName?.toLowerCase() === String(selectedDocType).toLowerCase()
     );
-    const resolvedDocTypeId = matchedDoc?.id || (/^\d+$/.test(String(selectedDocType)) ? Number(selectedDocType) : 21);
-    const resolvedDocTypeName = matchedDoc?.documentTypeName || selectedDocType || 'Cancelled Cheque';
+    const fallbackTypeId = matchedDoc?.id || (/^\d+$/.test(String(selectedDocType)) ? Number(selectedDocType) : 21);
+    const fallbackTypeName = matchedDoc?.documentTypeName || selectedDocType || 'Bank Cancelled Cheque';
 
-    const newAttachments = files.map((file, idx) => ({
-      id: `att_${Date.now()}_${idx}`,
-      documentTypeId: resolvedDocTypeId,
-      documentName: resolvedDocTypeName,
-      fileName: file.name,
-      fileSize: `${Math.round(file.size / 1024)} KB`,
-      fileType: file.type || 'application/octet-stream',
-      uploadedAt: new Date().toISOString().split('T')[0],
-      file,
-    }));
+    const newAttachments = list.map((item, idx) => {
+      const file = item.file || item;
+      const docTypeId = item.documentTypeId || fallbackTypeId;
+      const docName = item.documentName || item.documentType || fallbackTypeName;
+
+      return {
+        id: item.id || `att_${Date.now()}_${idx}`,
+        documentTypeId: docTypeId,
+        documentName: docName,
+        documentTypeName: docName,
+        fileName: item.fileName || file.name,
+        fileSize: item.fileSize || `${Math.round((file.size || 0) / 1024)} KB`,
+        fileType: item.fileType || file.type || 'application/octet-stream',
+        uploadedAt: item.uploadedAt || new Date().toISOString().split('T')[0],
+        file,
+      };
+    });
 
     handleFieldChange('attachments', [...(formState.attachments || []), ...newAttachments]);
-    toast.success(`Attached ${files.length} document(s)`);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    toast.success(`Attached ${newAttachments.length} document(s)`);
   };
 
-  const handleRemoveAttachment = (attId) => {
+  const handleDownloadAttachment = (att) => {
+    const target = att.downloadUrl || att.companyBankAttachmentId || att.id;
+    if (att.file) {
+      const url = URL.createObjectURL(att.file);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = att.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } else if (target) {
+      companyService.downloadBankAttachment(target, att.fileName);
+    }
+  };
+
+  const handlePromptRemoveAttachment = (att, e) => {
+    if (e) e.stopPropagation();
+    setAttachmentToDelete(att);
+  };
+
+  const handleConfirmRemoveAttachment = () => {
+    if (!attachmentToDelete) return;
+    const attId = attachmentToDelete.id || attachmentToDelete.companyBankAttachmentId;
+
     // If it is an existing backend attachment, queue its ID for deletion on save
-    const att = (formState.attachments || []).find((a) => a.id === attId || a.companyBankAttachmentId === attId);
-    const backendId = att?.companyBankAttachmentId || (typeof att?.id === 'number' ? att.id : (/^\d+$/.test(String(att?.id)) ? Number(att.id) : null));
+    const backendId =
+      attachmentToDelete.companyBankAttachmentId ||
+      (typeof attachmentToDelete.id === 'number'
+        ? attachmentToDelete.id
+        : /^\d+$/.test(String(attachmentToDelete.id))
+        ? Number(attachmentToDelete.id)
+        : null);
+
     if (backendId) {
       setPendingDeleteAttachmentIds((prev) => [...prev, backendId]);
     }
-    const updated = (formState.attachments || []).filter((a) => a.id !== attId && a.companyBankAttachmentId !== attId);
+
+    const updated = (formState.attachments || []).filter(
+      (a) => a.id !== attId && a.companyBankAttachmentId !== attId
+    );
     handleFieldChange('attachments', updated);
+
+    toast.success(
+      `Removed "${attachmentToDelete.fileName || attachmentToDelete.documentName || 'attachment'}"`
+    );
+    setAttachmentToDelete(null);
   };
 
   const toggleRevealGridAccount = (id, e) => {
@@ -1156,109 +1219,118 @@ export default function CompanyBankDetailsFormPage({ companyId: propCompanyId, e
                 <IconAttachment size={14} className="text-primary" />
                 Supporting Banking Documents
               </h4>
+              <p className="text-3xs text-text-muted mt-0.5">
+                Attach cancelled cheque, passbook copy, or bank authorization letter
+              </p>
             </div>
+            {formState.attachments?.length > 0 && (
+              <Badge variant="info" size="xs">
+                {formState.attachments.length} Document{formState.attachments.length > 1 ? 's' : ''} Attached
+              </Badge>
+            )}
           </div>
 
-          {/* Upload Controls */}
-          <div className="flex flex-wrap items-center gap-3 p-3 bg-surface/50 rounded-xl border border-border">
-            <div className="w-56">
-              <SearchableSelect
-                id="doc-type-select"
-                value={selectedDocType}
-                onChange={(e) => setSelectedDocType(e.target.value)}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* ── LEFT (5 Cols): Reusable DocumentUploader ── */}
+            <div className="lg:col-span-5 p-3.5 rounded-xl border border-border bg-surface/40 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-heading">Upload Document</span>
+                <span className="text-3xs text-text-muted">Bank proof & verification</span>
+              </div>
+              <DocumentUploader
+                label="Choose & Drag Document(s)"
+                docTypeLabel="Document Type"
+                moduleFilter="BANK"
                 options={documentTypeOptions}
-                placeholder="Select document type"
-                className="w-full"
+                selectedDocTypeId={selectedDocType}
+                onDocTypeChange={(val) => setSelectedDocType(val)}
+                defaultDocTypeKeyword="Cheque"
+                multiple={true}
+                onFilesAdded={handleFilesAdded}
+                disabled={isSubmitting}
+                compact={true}
               />
             </div>
 
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileUpload}
-              accept={currentDocTypeConfig?.allowedExtensions || currentDocTypeConfig?.allowedExtensionList?.join(',') || '.pdf,.png,.jpg,.jpeg,.webp'}
-              multiple
-              className="hidden"
-              id="bank-file-upload-input"
-            />
+            {/* ── RIGHT (7 Cols): List of Attached Documents ── */}
+            <div className="lg:col-span-7 space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+                  Attached Documents ({formState.attachments?.length || 0})
+                </h4>
+                {pendingDeleteAttachmentIds.length > 0 && (
+                  <span className="text-2xs text-danger font-medium">
+                    ({pendingDeleteAttachmentIds.length} will be deleted on save)
+                  </span>
+                )}
+              </div>
 
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              icon={IconUpload}
-              onClick={() => fileInputRef.current && fileInputRef.current.click()}
-            >
-              Choose Document
-            </Button>
-            <span className="text-3xs text-text-muted">
-              Allowed formats:{' '}
-              <span className="font-semibold text-heading">
-                {currentDocTypeConfig?.allowedExtensions || currentDocTypeConfig?.allowedExtensionList?.join(', ') || '.pdf, .jpg, .jpeg, .png'}
-              </span>
-              {' '}(Max:{' '}
-              <span className="font-semibold text-heading">
-                {currentDocTypeConfig?.maxFileSizeMB ? `${currentDocTypeConfig.maxFileSizeMB} MB` : '10 MB'}
-              </span>)
-            </span>
-          </div>
-
-          {/* List of Attached Files */}
-          {Array.isArray(formState.attachments) && formState.attachments.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-1">
-              {formState.attachments.map((att) => (
-                <div
-                  key={att.id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-surface border border-border text-xs"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {getFileIcon(att.fileName, att.fileType)}
-                    <div className="min-w-0">
-                      <p className="font-semibold text-heading text-xs truncate" title={att.documentTypeName || att.documentName || att.fileName}>
-                        {att.documentTypeName || att.documentName || 'Banking Document'}
-                      </p>
-                      <p className="text-3xs text-text-muted truncate" title={att.fileName}>
-                        {att.fileName} {att.fileSize ? `• ${att.fileSize}` : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = att.downloadUrl || att.companyBankAttachmentId || att.id;
-                        if (att.file) {
-                          const url = URL.createObjectURL(att.file);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = att.fileName;
-                          document.body.appendChild(a);
-                          a.click();
-                          document.body.removeChild(a);
-                          URL.revokeObjectURL(url);
-                        } else if (target) {
-                          companyService.downloadBankAttachment(target, att.fileName);
-                        }
-                      }}
-                      className="text-text-muted hover:text-primary p-1 rounded transition-colors"
-                      title="Download document"
-                    >
-                      <IconDownload size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveAttachment(att.id)}
-                      className="text-text-muted hover:text-danger p-1 rounded transition-colors"
-                      title="Remove attachment"
-                    >
-                      <IconClose size={14} />
-                    </button>
-                  </div>
+              {!formState.attachments || formState.attachments.length === 0 ? (
+                <div className="min-h-[160px] flex flex-col items-center justify-center p-5 text-center border border-dashed border-border rounded-xl bg-surface/10">
+                  <IconAttachment size={22} className="text-text-muted/60 mb-1.5" />
+                  <p className="text-xs font-medium text-heading">No documents attached yet</p>
+                  <p className="text-2xs text-text-muted mt-0.5 max-w-xs">
+                    Select a document type on the left and upload cancelled cheque, passbook, or bank verification documents.
+                  </p>
                 </div>
-              ))}
+              ) : (
+                <div className="border border-border rounded-xl overflow-hidden divide-y divide-border bg-bg max-h-72 overflow-y-auto">
+                  {formState.attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="p-2.5 flex items-center justify-between gap-3 hover:bg-surface/40 transition-colors"
+                    >
+                      {/* Left: Icon & Document Info */}
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="p-1.5 rounded-lg bg-surface border border-border shrink-0">
+                          {getFileIcon(att.fileName, att.fileType)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className="font-semibold text-heading text-xs truncate"
+                            title={att.documentTypeName || att.documentName || att.fileName}
+                          >
+                            {att.documentTypeName || att.documentName || 'Banking Document'}
+                          </p>
+                          <p className="text-3xs text-text-muted flex items-center gap-1.5 truncate" title={att.fileName}>
+                            <span className="truncate max-w-[160px]">{att.fileName}</span>
+                            {att.fileSize && (
+                              <>
+                                <span>•</span>
+                                <span>{att.fileSize}</span>
+                              </>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Right: Actions (Download, Remove) */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <IconButton
+                          icon={IconDownload}
+                          size="sm"
+                          variant="ghost"
+                          title="Download document"
+                          aria-label="Download document"
+                          onClick={() => handleDownloadAttachment(att)}
+                          className="hover:text-primary"
+                        />
+                        <IconButton
+                          icon={IconDelete}
+                          size="sm"
+                          variant="ghost"
+                          title="Delete attachment"
+                          aria-label="Delete attachment"
+                          onClick={(e) => handlePromptRemoveAttachment(att, e)}
+                          className="hover:text-danger hover:bg-danger/10 text-danger/80 h-7 w-7 shrink-0"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         {/* Action Buttons */}
@@ -1485,6 +1557,25 @@ export default function CompanyBankDetailsFormPage({ companyId: propCompanyId, e
         action={authModalState.action}
         bankAccount={authModalState.targetData || formState}
         companyName={currentCompany?.companyName}
+      />
+
+      {/* ── Remove Attachment Confirmation Modal ── */}
+      <ConfirmModal
+        isOpen={Boolean(attachmentToDelete)}
+        onClose={() => setAttachmentToDelete(null)}
+        onConfirm={handleConfirmRemoveAttachment}
+        title="Remove Attachment?"
+        message={`Are you sure you want to remove "${attachmentToDelete?.documentName || attachmentToDelete?.fileName || 'this attachment'}"? ${
+          attachmentToDelete &&
+          (attachmentToDelete.companyBankAttachmentId || typeof attachmentToDelete.id === 'number') &&
+          !String(attachmentToDelete.id).startsWith('att_') &&
+          !String(attachmentToDelete.id).startsWith('temp_')
+            ? 'This file will be permanently deleted from the server when you save changes.'
+            : 'This file will be removed from the upload list.'
+        }`}
+        confirmText="Remove"
+        cancelText="Cancel"
+        variant="danger"
       />
     </div>
   );

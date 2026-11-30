@@ -39,6 +39,7 @@ import {
   FormActionsBar,
   PaymentTermsSelect,
   DeliveryTermsSelect,
+  DocumentUploader,
 } from '../../components/ui';
 import { usePurchaseRequisitionContext } from '../../context/PurchaseRequisitionContext';
 import {
@@ -179,24 +180,26 @@ export default function PurchaseRequisitionEdit() {
 
 
   // Attachment handlers
-  const handleFileChange = (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+  const handleFilesAdded = (filesOrItems) => {
+    const list = Array.from(filesOrItems || []);
+    if (list.length === 0) return;
 
-    const newAttachments = files.map((file) => ({
-      id: `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      fileName: file.name,
-      fileSizeKB: Math.round(file.size / 1024) || 1,
-      fileType: file.type || 'application/octet-stream',
-      uploadedBy: 'Ian Chesnut',
-      uploadedDate: new Date().toISOString(),
-      url: URL.createObjectURL(file),
-      file: file,
-    }));
+    const newAttachments = list.map((item) => {
+      const file = item.file || item;
+      return {
+        id: item.id || `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        fileName: item.fileName || file.name,
+        fileSizeKB: Math.round((file.size || 0) / 1024) || 1,
+        fileType: item.fileType || file.type || 'application/octet-stream',
+        uploadedBy: 'Ian Chesnut',
+        uploadedDate: new Date().toISOString(),
+        url: file instanceof Blob ? URL.createObjectURL(file) : null,
+        file: file,
+      };
+    });
 
     setAttachments((prev) => [...prev, ...newAttachments]);
-    toast.success(`Attached ${files.length} file(s)`);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    toast.success(`Attached ${newAttachments.length} file(s)`);
   };
 
   const removeAttachment = (indexToRemove) => {
@@ -456,33 +459,14 @@ export default function PurchaseRequisitionEdit() {
         }
       >
 
-        {/* Upload Drop Zone / Button */}
-        <div>
-          {/* Native file input hidden for custom drag-drop styling */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={handleFileChange}
-          />
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-border hover:border-primary/60 hover:bg-surface/50 rounded-xl p-5 text-center cursor-pointer transition-colors flex flex-col items-center justify-center gap-2 group"
-          >
-            <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center group-hover:scale-110 transition-transform">
-              <IconUpload size={20} />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-heading">
-                Click to browse or drag and drop documents
-              </p>
-              <p className="text-xs text-text-muted mt-0.5">
-                Supports PDF, DOCX, XLSX, DWG, PNG, JPG (up to 25 MB per file)
-              </p>
-            </div>
-          </div>
-        </div>
+        {/* Reusable Document Uploader */}
+        <DocumentUploader
+          label=""
+          showDocTypeSelect={false}
+          multiple={true}
+          onFilesAdded={handleFilesAdded}
+          compact={true}
+        />
 
         {/* Attached Files List */}
         {attachments.length > 0 && (
