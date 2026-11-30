@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ArrowUpDown,
   SearchX,
+  Eye,
 } from 'lucide-react';
 import {
   TableContainer,
@@ -22,6 +23,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  Modal,
 } from '../ui';
 import { formatNumber } from '../../utils/format';
 import { formatDate } from '../../utils/dateUtils';
@@ -115,8 +117,27 @@ function renderCellValue(column, row, index) {
   }
 }
 
+function getDefaultColWidth(col) {
+  const labelLen = (col.label || col.key || '').length;
+  const minFromLabel = Math.max(95, labelLen * 11 + 55);
+
+  if (col.width) return Math.max(col.width, minFromLabel);
+  if (col.key === '__actions' || col.key === 'actions') return 80;
+  if (col.format === 'badge') return Math.max(130, minFromLabel);
+  if (col.format === 'date') return Math.max(130, minFromLabel);
+  if (col.format === 'number') return Math.max(135, minFromLabel);
+  if (col.format === 'currency') return Math.max(145, minFromLabel);
+  if (col.format === 'percent') return Math.max(120, minFromLabel);
+  const k = (col.key || '').toLowerCase();
+  if (k.includes('title') || k.includes('subject') || k.includes('description') || k.includes('reason') || k.includes('comment')) return Math.max(240, minFromLabel);
+  if (k.includes('name') || k.includes('client') || k.includes('vendor')) return Math.max(200, minFromLabel);
+  if (k.includes('no') || k.includes('code') || k.includes('ref')) return Math.max(140, minFromLabel);
+  return Math.max(150, minFromLabel);
+}
+
 export default function ReportTable({
   columns = [],
+  allColumns = null,
   data = [],
   totalCount = 0,
   pageNumber = 1,
@@ -124,10 +145,120 @@ export default function ReportTable({
   onPageChange,
   isLoading = false,
   emptyMessage = 'No data found for the selected filters.',
+  reportTitle = 'Report',
   mobileCardRenderer,
   className = '',
 }) {
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
+  const [columnWidths, setColumnWidths] = useState({});
+  const [resizingCol, setResizingCol] = useState(null);
+  const [viewRow, setViewRow] = useState(null);
+
+  // Append Action column with View button if not present
+  const displayColumns = useMemo(() => {
+    const hasActionCol = columns.some((c) => c.key === '__actions' || c.key === 'actions');
+    if (hasActionCol) return columns;
+
+    return [
+      ...columns,
+      {
+        key: '__actions',
+        label: 'Action',
+        width: 80,
+        align: 'center',
+        render: (_, row) => (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={(e) => {
+              e.stopPropagation();
+              setViewRow(row);
+            }}
+            className="text-primary hover:bg-primary/10 flex items-center justify-center p-1.5 h-7 w-7 rounded-md mx-auto"
+            title="View Record Details"
+          >
+            <Eye size={15} />
+          </Button>
+        ),
+      },
+    ];
+  }, [columns]);
+
+  // Column drag-to-resize handler
+  const handleResizeStart = (e, colKey) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setResizingCol(colKey);
+    const startX = e.clientX;
+    const initialWidth = columnWidths[colKey] || getDefaultColWidth(displayColumns.find((c) => c.key === colKey) || {});
+
+    const onMouseMove = (moveEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const newWidth = Math.max(75, initialWidth + deltaX);
+      setColumnWidths((prev) => ({
+        ...prev,
+        [colKey]: newWidth,
+      }));
+    };
+
+    const onMouseUp = () => {
+      setResizingCol(null);
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  };
+
+  // Calculate total table width to guarantee comfortable horizontal scrolling without squashing
+  const totalTableWidth = useMemo(() => {
+    return displayColumns.reduce((sum, col) => {
+      return sum + (columnWidths[col.key] || getDefaultColWidth(col));
+    }, 0);
+  }, [displayColumns, columnWidths]);
+
+  // Extract structured field list for View Details Modal
+  const modalFields = useMemo(() => {
+    if (!viewRow) return [];
+
+    const fieldMap = new Map();
+    const sourceCols = allColumns && allColumns.length > 0 ? allColumns : columns;
+
+    sourceCols.forEach((col) => {
+      if (col.key === '__actions' || col.key === 'actions') return;
+      fieldMap.set(col.key, {
+        key: col.key,
+        label: col.label || col.key,
+        rendered: renderCellValue(col, viewRow, 0),
+        raw: viewRow[col.key],
+      });
+    });
+
+    const skipKeys = new Set([
+      'id', 'moduleId', 'referenceId', 'assignedToUserId', 'initiatedBy', 
+      'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
+      'actionedBy', 'actionedOnBehalfOf', '__actions', 'actions'
+    ]);
+
+    Object.keys(viewRow).forEach((key) => {
+      if (!fieldMap.has(key) && !skipKeys.has(key) && viewRow[key] !== null && viewRow[key] !== undefined && viewRow[key] !== '') {
+        const label = key
+          .replace(/([A-Z])/g, ' $1')
+          .replace(/^./, (s) => s.toUpperCase())
+          .trim();
+        fieldMap.set(key, {
+          key,
+          label,
+          rendered: String(viewRow[key]),
+          raw: viewRow[key],
+        });
+      }
+    });
+
+    return Array.from(fieldMap.values());
+  }, [viewRow, columns, allColumns]);
 
   const handleSort = (colKey) => {
     setSortConfig((prev) => {
@@ -166,33 +297,52 @@ export default function ReportTable({
       <div className="hidden md:block">
         <Card padding="none" className="overflow-hidden border border-border bg-bg shadow-2xs">
           <TableContainer
-            tableStyle={{ width: '100%' }}
-            tableClassName="w-full text-left border-collapse text-xs table-fixed"
+            tableStyle={{ minWidth: `${totalTableWidth}px`, width: '100%' }}
+            tableClassName="w-full text-left border-collapse text-xs table-auto"
           >
             <thead className="bg-surface/90 border-b border-border">
               <tr>
-                {columns.map((col, idx) => {
+                {displayColumns.map((col, idx) => {
                   const isSorted = sortConfig.key === col.key;
+                  const isAction = col.key === '__actions';
+                  const currentWidth = columnWidths[col.key] || getDefaultColWidth(col);
+
                   return (
                     <Th
                       key={col.key || idx}
-                      className="cursor-pointer select-none group/th transition-colors hover:bg-surface"
-                      style={col.width ? { width: col.width } : undefined}
-                      onClick={() => handleSort(col.key)}
+                      className={`select-none group/th transition-colors hover:bg-surface/80 ${
+                        isAction ? 'cursor-default' : 'cursor-pointer'
+                      }`}
+                      style={{ width: `${currentWidth}px`, minWidth: `${currentWidth}px` }}
+                      isResizing={resizingCol === col.key}
+                      resizeHandler={isAction ? undefined : (e) => handleResizeStart(e, col.key)}
+                      onClick={() => {
+                        if (!isAction) handleSort(col.key);
+                      }}
                     >
-                      <div className="flex items-center justify-between gap-1 w-full min-w-0">
-                        <span className="truncate">{col.label}</span>
-                        <span className="shrink-0 text-text-muted">
-                          {isSorted ? (
-                            sortConfig.direction === 'asc' ? (
-                              <ChevronUp size={14} className="text-primary" />
+                      <div
+                        className={`flex items-center gap-1.5 w-full min-w-0 ${
+                          col.align === 'right'
+                            ? 'justify-end text-right'
+                            : col.align === 'center'
+                              ? 'justify-center text-center'
+                              : 'justify-between text-left'
+                        }`}
+                      >
+                        <span className="truncate" title={col.label}>{col.label}</span>
+                        {!isAction && (
+                          <span className="shrink-0 text-text-muted">
+                            {isSorted ? (
+                              sortConfig.direction === 'asc' ? (
+                                <ChevronUp size={14} className="text-primary" />
+                              ) : (
+                                <ChevronDown size={14} className="text-primary" />
+                              )
                             ) : (
-                              <ChevronDown size={14} className="text-primary" />
-                            )
-                          ) : (
-                            <ArrowUpDown size={12} className="opacity-0 group-hover/th:opacity-60 transition-opacity" />
-                          )}
-                        </span>
+                              <ArrowUpDown size={12} className="opacity-0 group-hover/th:opacity-60 transition-opacity" />
+                            )}
+                          </span>
+                        )}
                       </div>
                     </Th>
                   );
@@ -204,8 +354,8 @@ export default function ReportTable({
               {isLoading ? (
                 Array.from({ length: 5 }).map((_, rIdx) => (
                   <tr key={`skel-${rIdx}`} className="animate-pulse">
-                    {columns.map((_, cIdx) => (
-                      <td key={`skel-cell-${cIdx}`} className="py-3.5 px-4">
+                    {displayColumns.map((col, cIdx) => (
+                      <td key={`skel-cell-${cIdx}`} className="py-3.5 px-4 sm:px-5">
                         <div className="h-4 bg-surface rounded w-3/4" />
                       </td>
                     ))}
@@ -213,7 +363,7 @@ export default function ReportTable({
                 ))
               ) : sortedData.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length || 1} className="py-16 text-center text-text-muted">
+                  <td colSpan={displayColumns.length || 1} className="py-16 text-center text-text-muted">
                     <EmptyState
                       icon={SearchX}
                       title={emptyMessage}
@@ -225,17 +375,27 @@ export default function ReportTable({
                 sortedData.map((row, rowIdx) => (
                   <tr
                     key={row.id || rowIdx}
-                    className="transition-colors hover:bg-surface/50"
+                    onClick={() => setViewRow(row)}
+                    className="transition-colors hover:bg-surface/50 cursor-pointer"
                   >
-                    {columns.map((col, cIdx) => (
-                      <Td
-                        key={col.key || cIdx}
-                        style={col.width ? { width: col.width } : undefined}
-                        className={`py-3 px-4 ${col.align === 'right' ? 'text-right' : ''}`}
-                      >
-                        {renderCellValue(col, row, rowIdx)}
-                      </Td>
-                    ))}
+                    {displayColumns.map((col, cIdx) => {
+                      const currentWidth = columnWidths[col.key] || getDefaultColWidth(col);
+                      return (
+                        <Td
+                          key={col.key || cIdx}
+                          style={{ width: `${currentWidth}px`, minWidth: `${currentWidth}px` }}
+                          className={`py-3 px-4 sm:px-5 text-xs ${
+                            col.align === 'right'
+                              ? 'text-right'
+                              : col.align === 'center'
+                                ? 'text-center'
+                                : 'text-left'
+                          }`}
+                        >
+                          {renderCellValue(col, row, rowIdx)}
+                        </Td>
+                      );
+                    })}
                   </tr>
                 ))
               )}
@@ -313,7 +473,8 @@ export default function ReportTable({
               <Card
                 key={row.id || rowIdx}
                 padding="sm"
-                className="space-y-1.5 border border-border bg-card shadow-2xs"
+                className="space-y-1.5 border border-border bg-card shadow-2xs cursor-pointer hover:border-primary/40 transition-colors"
+                onClick={() => setViewRow(row)}
               >
                 {columns.map((col) => (
                   <div
@@ -326,6 +487,22 @@ export default function ReportTable({
                     </span>
                   </div>
                 ))}
+
+                <div className="pt-2 border-t border-border/40 flex justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setViewRow(row);
+                    }}
+                    className="text-primary hover:bg-primary/10 flex items-center gap-1 text-2xs h-6 px-2"
+                  >
+                    <Eye size={12} />
+                    <span>View Details</span>
+                  </Button>
+                </div>
               </Card>
             )
           )
@@ -362,6 +539,74 @@ export default function ReportTable({
           </div>
         )}
       </div>
+
+      {/* ── View Details Modal ── */}
+      <Modal
+        isOpen={!!viewRow}
+        onClose={() => setViewRow(null)}
+        title={
+          <div className="flex items-center gap-2">
+            <span>{reportTitle || 'Record'} Details</span>
+            {viewRow?.source && (
+              <Badge
+                variant={String(viewRow.source).toLowerCase().includes('approval') ? 'info' : 'neutral'}
+                size="sm"
+              >
+                {viewRow.source}
+              </Badge>
+            )}
+            {viewRow?.reference && (
+              <span className="text-xs font-mono font-normal text-text-muted">
+                ({viewRow.reference})
+              </span>
+            )}
+          </div>
+        }
+        subtitle="Complete record breakdown, un-truncated fields, and timestamps."
+        size="lg"
+      >
+        {viewRow && (
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-surface/30 p-4 rounded-xl border border-border">
+              {modalFields.map((field) => {
+                const k = field.key.toLowerCase();
+                const isFullWidth =
+                  k.includes('title') ||
+                  k.includes('subject') ||
+                  k.includes('comment') ||
+                  k.includes('reason') ||
+                  k.includes('remark') ||
+                  k.includes('description');
+
+                return (
+                  <div
+                    key={field.key}
+                    className={`space-y-1 ${isFullWidth ? 'sm:col-span-2' : ''}`}
+                  >
+                    <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted">
+                      {field.label}
+                    </span>
+                    <div className="text-xs font-medium text-heading bg-card p-2.5 rounded-lg border border-border/60 break-words leading-relaxed">
+                      {field.rendered}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setViewRow(null)}
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
