@@ -6,7 +6,7 @@ import { useUsersContext } from '../../../context/UsersContext';
 import { IconCheck, IconWarning } from '../../../constants/icons';
 import NegotiationStageFields from './NegotiationStageFields';
 
-export default function EditNegotiationModal({ isOpen, onClose, stage, quotation }) {
+export default function EditNegotiationModal({ isOpen, onClose, onSuccess, stage, quotation }) {
   const { updateNegotiationStage, lookups } = useQuotationsContext();
   const { allUsers = [], users = [], ensureAllActiveUsersLoaded } = useUsersContext();
   const userList = allUsers.length > 0 ? allUsers : users;
@@ -140,6 +140,9 @@ export default function EditNegotiationModal({ isOpen, onClose, stage, quotation
     try {
       setIsSaving(true);
       await updateNegotiationStage(quotation.id, stage.id || stage.stageId, payload);
+      if (onSuccess) {
+        await onSuccess();
+      }
       onClose();
     } catch (err) {
       toast.error(err?.message || 'Failed to update negotiation stage.');

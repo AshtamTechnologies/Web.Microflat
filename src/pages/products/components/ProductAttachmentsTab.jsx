@@ -15,6 +15,7 @@ import {
   Badge,
   TableContainer,
   Th,
+  DocumentUploader,
 } from '../../../components/ui';
 import {
   IconAttachment,
@@ -237,23 +238,44 @@ export default function ProductAttachmentsTab({
       >
         <form onSubmit={handleUpload} className="space-y-4">
           <div className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
-                Document Type <span className="text-danger">*</span>
-              </label>
-              <SearchableSelect
-                id="attachmentDocumentTypeId"
-                name="documentTypeId"
-                value={form.documentTypeId || ''}
-                onChange={(e) => {
-                  const val = e && typeof e === 'object' && 'target' in e ? e.target.value : e;
-                  setForm({ ...form, documentTypeId: val ? Number(val) : '' });
-                }}
-                options={docTypeOptions}
-                placeholder="Select Document Type"
-                required
-              />
-            </div>
+            <DocumentUploader
+              label="Attachment File"
+              required
+              showDocTypeSelect={true}
+              docTypeLabel="Document Type"
+              moduleFilter="PRODUCT"
+              options={docTypeOptions}
+              selectedDocTypeId={form.documentTypeId}
+              onDocTypeChange={(val) => {
+                setForm((prev) => ({
+                  ...prev,
+                  documentTypeId: val ? Number(val) : '',
+                }));
+              }}
+              value={
+                form.file
+                  ? {
+                      fileName: form.file.name,
+                      fileSize: `${Math.round(form.file.size / 1024)} KB`,
+                      documentType: docTypeOptions.find((d) => String(d.value) === String(form.documentTypeId))?.label || 'Product Document',
+                      file: form.file,
+                    }
+                  : null
+              }
+              onChange={(val) => {
+                if (!val) {
+                  setForm((prev) => ({ ...prev, file: null }));
+                } else {
+                  setForm((prev) => ({
+                    ...prev,
+                    file: val.file,
+                    documentName: prev.documentName || val.fileName?.replace(/\.[^/.]+$/, ''),
+                    documentTitle: prev.documentTitle || val.fileName?.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '),
+                  }));
+                }
+              }}
+              compact={true}
+            />
 
             <div>
               <label className="block text-xs font-medium text-foreground mb-1">
@@ -287,24 +309,6 @@ export default function ProductAttachmentsTab({
                 onChange={(e) => setForm({ ...form, remarks: e.target.value })}
                 placeholder="Optional description / remarks"
               />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
-                File <span className="text-danger">*</span>
-              </label>
-              <input
-                ref={fileInputRef}
-                type="file"
-                onChange={handleFileChange}
-                required
-                className="block w-full text-xs text-muted-foreground file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
-              />
-              {form.file && (
-                <p className="mt-1 text-2xs text-muted-foreground font-mono">
-                  Selected: {form.file.name} ({(form.file.size / 1024).toFixed(1)} KB)
-                </p>
-              )}
             </div>
           </div>
 

@@ -64,6 +64,7 @@ import {
   IconButton,
   TableActions,
   Drawer,
+  DocumentUploader,
 } from '../../components/ui';
 import { useInquiriesContext } from '../../context/InquiriesContext';
 import { useUsersContext } from '../../context/UsersContext';
@@ -1783,11 +1784,28 @@ export default function InquiryFormPage() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
+  function handlePromptRemoveAttachment(target) {
+    setAttachmentToDelete(target);
+  }
+
+  function handleConfirmRemoveAttachment() {
+    if (!attachmentToDelete) return;
+    if (attachmentToDelete.type === 'saved') {
+      const docId = attachmentToDelete.doc?.id || attachmentToDelete.doc?.attachmentId;
+      if (docId) {
+        setPendingDeleteAttachmentIds((prev) => [...prev, docId]);
+      }
+    } else if (attachmentToDelete.type === 'queued') {
+      setForm((prev) => ({
+        ...prev,
+        attachments: (prev.attachments || []).filter((_, index) => index !== attachmentToDelete.index),
+      }));
+    }
+    setAttachmentToDelete(null);
+  }
+
   function handleRemoveAttachment(indexToRemove) {
-    setForm((prev) => ({
-      ...prev,
-      attachments: (prev.attachments || []).filter((_, index) => index !== indexToRemove),
-    }));
+    handlePromptRemoveAttachment({ type: 'queued', index: indexToRemove, name: form.attachments?.[indexToRemove]?.fileName || 'Queued file' });
   }
 
   const renderFileExtIcon = (fileName = '') => {
@@ -1799,7 +1817,15 @@ export default function InquiryFormPage() {
   };
 
   // Existing (already saved) attachments for edit mode
-  const savedAttachments = isEdit && id ? getDocumentsByInquiryId(id) : [];
+  const rawSavedAttachments = isEdit && id ? getDocumentsByInquiryId(id) : [];
+  const [pendingDeleteAttachmentIds, setPendingDeleteAttachmentIds] = useState([]);
+  const [attachmentToDelete, setAttachmentToDelete] = useState(null);
+
+  const savedAttachments = useMemo(() => {
+    return rawSavedAttachments.filter(
+      (doc) => !pendingDeleteAttachmentIds.includes(doc.id || doc.attachmentId)
+    );
+  }, [rawSavedAttachments, pendingDeleteAttachmentIds]);
 
   useEffect(() => {
     if (isEdit && id && fetchDocumentsByInquiryId) fetchDocumentsByInquiryId(id);
@@ -1859,6 +1885,18 @@ export default function InquiryFormPage() {
         if (res.ok) {
           if (form.initialComment?.trim()) {
             addInquiryComment(inquiryId, form.initialComment.trim());
+          }
+          // Process pending attachment deletions if any
+          if (pendingDeleteAttachmentIds.length > 0) {
+            try {
+              await Promise.all(
+                pendingDeleteAttachmentIds.map((attId) => inquiryService.deleteInquiryAttachment(attId))
+              );
+              setPendingDeleteAttachmentIds([]);
+            } catch (delErr) {
+              console.error('Failed to delete some attachments:', delErr);
+              toast.error(delErr?.message || 'Some attachments could not be deleted from the server.');
+            }
           }
           // Add any newly staged attachments
           const failed = await uploadStagedAttachments(inquiryId);
@@ -2980,146 +3018,65 @@ export default function InquiryFormPage() {
                   Add New Document Attachment
                 </span>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Document Type */}
-                  <div className="space-y-1">
-                    <SearchableSelect
-                      id="stageDocTypeId"
-                      name="stageDocTypeId"
-                      label="Document Type"
-                      options={docTypeOptions}
-                      value={stageDocTypeId}
-                      onChange={(e) => {
-                        setStageDocTypeId(e.target.value);
-                        if (stageDocFile) {
-                          const err = validateFile(stageDocFile, resolveDocType(e.target.value));
-                          setStageFileError(err);
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                  {/* Left: Reusable DocumentUploader */}
+                  <DocumentUploader
+                    label="Choose & Drag Document"
+                    docTypeLabel="Document Type"
+                    moduleFilter="INQUIRY"
+                    options={docTypeOptions}
+                    selectedDocTypeId={stageDocTypeId}
+                    onDocTypeChange={(val) => {
+                      setStageDocTypeId(val);
+                      if (stageDocFile) {
+                        const err = validateFile(stageDocFile, resolveDocType(val));
+                        setStageFileError(err);
+                      }
+                    }}
+                    value={
+                      stageDocFile
+                        ? {
+                            fileName: stageDocFile.name,
+                            fileSize: formatFileSizeKB(Math.round(stageDocFile.size / 1024)),
+                            documentType: activeStagedDocType?.documentTypeName || activeStagedDocType?.typeName || 'Document',
+                            file: stageDocFile,
+                          }
+                        : null
+                    }
+                    onChange={(val) => {
+                      if (!val) {
+                        setStageDocFile(null);
+                        setStageFileError('');
+                      } else {
+                        handleFileSelected(val.file);
+                        if (!stageDocTitle) {
+                          setStageDocTitle(val.fileName?.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ') || '');
                         }
+                      }
+                    }}
+                    error={stageFileError}
+                    compact={true}
+                  />
+
+                  {/* Right: Document Title */}
+                  <div className="space-y-3">
+                    <Input
+                      id="stageDocTitle"
+                      name="stageDocTitle"
+                      type="text"
+                      label="Document Title"
+                      placeholder="e.g. Customer Drawing Rev 0"
+                      value={stageDocTitle}
+                      onChange={(e) => {
+                        setStageDocTitle(e.target.value);
+                        if (stageTitleError) setStageTitleError('');
                       }}
+                      error={stageTitleError}
                     />
-                    {activeStagedDocType && (
-                      <p className="text-2xs text-text-muted pt-0.5">
-                        Allowed: <strong className="font-mono text-heading">{formatAllowedExtensions(activeStagedDocType, ', ')}</strong> • Max: <strong className="font-mono text-heading">{activeStagedDocType.maxFileSizeMB || activeStagedDocType.maxSizeMB || 25}MB</strong>
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Document Title */}
-                  <Input
-                    id="stageDocTitle"
-                    name="stageDocTitle"
-                    type="text"
-                    label="Document Title"
-                    placeholder="e.g. Customer Drawing Rev 0"
-                    value={stageDocTitle}
-                    onChange={(e) => {
-                      setStageDocTitle(e.target.value);
-                      if (stageTitleError) setStageTitleError('');
-                    }}
-                    error={stageTitleError}
-                  />
-                </div>
-
-                {/* File Drag & Drop Box */}
-                <div className="space-y-1.5">
-                  <span className="mf-label block">Select File</span>
-
-                  {/* Native file input hidden for custom drag-drop styling */}
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleFileSelected(f);
-                    }}
-                    accept={formatAllowedExtensions(activeStagedDocType, ',') || undefined}
-                    className="hidden"
-                    id="inquiry-form-file-picker"
-                  />
-
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setIsDragging(false);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setIsDragging(false);
-                      const f = e.dataTransfer.files?.[0];
-                      if (f) handleFileSelected(f);
-                    }}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={[
-                      'border-2 border-dashed rounded-xl p-3.5 sm:p-4 text-center cursor-pointer transition-all',
-                      isDragging
-                        ? 'border-primary bg-primary/10'
-                        : stageFileError
-                          ? 'border-danger/60 bg-danger/5'
-                          : stageDocFile
-                            ? 'border-primary/40 bg-primary/5'
-                            : 'border-border hover:border-primary/50 bg-bg',
-                    ].join(' ')}
-                  >
-                    {stageDocFile ? (
-                      <div className="flex items-center justify-between gap-3 text-left">
-                        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                            <IconDocumentTypes size={18} />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-heading font-mono truncate">
-                              {stageDocFile.name}
-                            </p>
-                            <p className="text-2xs text-text-muted font-mono tabular-nums">
-                              {formatFileSizeKB(Math.round(stageDocFile.size / 1024))}
-                            </p>
-                          </div>
-                        </div>
-
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setStageDocFile(null);
-                            setStageFileError('');
-                            if (fileInputRef.current) fileInputRef.current.value = '';
-                          }}
-                          className="text-xs text-danger hover:bg-danger/10 h-7 px-2 shrink-0"
-                        >
-                          <IconClose size={13} className="mr-1" />
-                          Remove
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center py-1">
-                        <IconUpload size={24} className="text-primary/70 mb-1" />
-                        <p className="text-xs font-semibold text-heading">
-                          Click to choose file or drag & drop here
-                        </p>
-                        <p className="text-2xs text-text-muted mt-0.5">
-                          {activeStagedDocType
-                            ? `Allowed formats: ${formatAllowedExtensions(activeStagedDocType, ', ')} (Max ${activeStagedDocType.maxFileSizeMB || activeStagedDocType.maxSizeMB || 25}MB)`
-                            : 'Select document type above'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {stageFileError && (
-                    <p className="text-xs text-danger flex items-center gap-1 mt-0.5">
-                      <IconError size={13} />
-                      <span>{stageFileError}</span>
+                    <p className="text-2xs text-text-muted">
+                      Assign a clear title to identify this document version in revisions and quotation comparisons.
                     </p>
-                  )}
+                  </div>
                 </div>
 
                 {/* Remarks and Add Button */}
@@ -3150,23 +3107,45 @@ export default function InquiryFormPage() {
 
               {/* Already-saved attachments (edit mode) */}
               {isEdit && savedAttachments.length > 0 && (
-                <div className="border border-border rounded-xl bg-bg divide-y divide-border/60">
-                  <div className="px-4 py-2.5 bg-surface/60 text-xs font-bold text-heading">
-                    Saved Attachments ({savedAttachments.length})
+                <div className="border border-border rounded-xl bg-bg overflow-hidden shadow-xs">
+                  <div className="px-4 py-2.5 bg-surface/60 border-b border-border flex items-center justify-between">
+                    <span className="text-xs font-bold text-heading">
+                      Saved Attachments ({savedAttachments.length})
+                    </span>
+                    <span className="text-2xs text-text-muted">
+                      Deleted attachments will be removed permanently upon saving
+                    </span>
                   </div>
-                  {savedAttachments.map((doc) => (
-                    <div key={doc.id || doc.attachmentId} className="px-4 py-2.5 flex items-center gap-2 text-xs">
-                      {renderFileExtIcon(doc.fileName)}
-                      <span className="font-semibold text-heading truncate">{doc.documentTitle || doc.fileName}</span>
-                      <span className="font-mono text-text-muted truncate">{doc.fileName}</span>
-                    </div>
-                  ))}
+                  <div className="max-h-60 overflow-y-auto divide-y divide-border/60">
+                    {savedAttachments.map((doc) => (
+                      <div key={doc.id || doc.attachmentId} className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-surface/30 transition-colors">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {renderFileExtIcon(doc.fileName)}
+                          <span className="font-semibold text-heading truncate">{doc.documentTitle || doc.fileName}</span>
+                          <span className="font-mono text-text-muted truncate">{doc.fileName}</span>
+                        </div>
+                        <IconButton
+                          icon={IconDelete}
+                          size="sm"
+                          variant="ghost"
+                          title="Delete attachment"
+                          aria-label="Delete attachment"
+                          onClick={() => handlePromptRemoveAttachment({
+                            type: 'saved',
+                            doc,
+                            name: doc.documentTitle || doc.fileName,
+                          })}
+                          className="hover:text-danger hover:bg-danger/10 text-danger shrink-0"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {/* List of Attached Documents */}
               {form.attachments && form.attachments.length > 0 ? (
-                <div className="border border-border rounded-xl overflow-x-auto bg-bg">
+                <div className="border border-border rounded-xl bg-bg overflow-hidden shadow-xs">
                   <div className="px-4 py-2.5 bg-surface/60 border-b border-border flex items-center justify-between">
                     <span className="text-xs font-bold text-heading">
                       Queued Attachments ({form.attachments.length})
@@ -3176,18 +3155,19 @@ export default function InquiryFormPage() {
                     </span>
                   </div>
 
-                  <table className="w-full min-w-[700px] text-xs text-left">
-                    <thead>
-                      <tr className="bg-surface/30 border-b border-border/70 text-2xs font-semibold text-text-muted">
-                        <th className="py-2.5 px-4 min-w-[170px] whitespace-nowrap">DOCUMENT TYPE</th>
-                        <th className="py-2.5 px-4 min-w-[150px]">DOCUMENT TITLE</th>
-                        <th className="py-2.5 px-4 min-w-[180px]">FILE NAME</th>
-                        <th className="py-2.5 px-4 w-24 whitespace-nowrap">SIZE</th>
-                        <th className="py-2.5 px-4 min-w-[140px]">REMARKS</th>
-                        <th className="py-2.5 px-4 w-24 text-center whitespace-nowrap">ACTION</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
+                  <div className="max-h-64 overflow-y-auto overflow-x-auto">
+                    <table className="w-full min-w-[700px] text-xs text-left">
+                      <thead className="sticky top-0 z-10">
+                        <tr className="bg-surface/90 backdrop-blur-xs border-b border-border/70 text-2xs font-semibold text-text-muted">
+                          <th className="py-2.5 px-4 min-w-[170px] whitespace-nowrap">DOCUMENT TYPE</th>
+                          <th className="py-2.5 px-4 min-w-[150px]">DOCUMENT TITLE</th>
+                          <th className="py-2.5 px-4 min-w-[180px]">FILE NAME</th>
+                          <th className="py-2.5 px-4 w-24 whitespace-nowrap">SIZE</th>
+                          <th className="py-2.5 px-4 min-w-[140px]">REMARKS</th>
+                          <th className="py-2.5 px-4 w-24 text-center whitespace-nowrap">ACTION</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
                       {form.attachments.map((att, index) => {
                         const docType = resolveDocType(att.documentTypeId);
                         return (
@@ -3239,7 +3219,8 @@ export default function InquiryFormPage() {
                     </tbody>
                   </table>
                 </div>
-              ) : (
+              </div>
+            ) : (
                 <div className="py-5 text-center text-xs text-text-muted border border-dashed border-border rounded-xl bg-surface/10">
                   No attachments queued yet. Use the selector above to attach RFQs, drawings, or specifications.
                 </div>
@@ -3354,6 +3335,22 @@ export default function InquiryFormPage() {
           </div>
         </Modal>
       )}
+
+      {/* ── Attachment Delete Confirmation Modal ── */}
+      <ConfirmModal
+        isOpen={Boolean(attachmentToDelete)}
+        onClose={() => setAttachmentToDelete(null)}
+        onConfirm={handleConfirmRemoveAttachment}
+        title="Remove Attachment?"
+        message={
+          attachmentToDelete?.type === 'saved'
+            ? `Are you sure you want to remove "${attachmentToDelete?.name}"? The file will be deleted from the server when you click Save.`
+            : `Are you sure you want to remove "${attachmentToDelete?.name}" from the upload queue?`
+        }
+        confirmText="Remove"
+        cancelText="Cancel"
+        variant="danger"
+      />
 
       {/* ── Single Product Item Delete Confirmation Modal ── */}
       <ConfirmModal

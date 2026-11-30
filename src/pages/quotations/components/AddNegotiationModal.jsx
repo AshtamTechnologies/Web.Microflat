@@ -7,7 +7,7 @@ import { useAuthContext } from '../../../context/AuthContext';
 import { IconCheck, IconWarning } from '../../../constants/icons';
 import NegotiationStageFields from './NegotiationStageFields';
 
-export default function AddNegotiationModal({ isOpen, onClose, quotation, selectedRevisionId }) {
+export default function AddNegotiationModal({ isOpen, onClose, onSuccess, quotation, selectedRevisionId }) {
   const { addNegotiationStage, lookups } = useQuotationsContext();
   const { allUsers = [], users = [], ensureAllActiveUsersLoaded } = useUsersContext();
   const { user } = useAuthContext();
@@ -128,6 +128,9 @@ export default function AddNegotiationModal({ isOpen, onClose, quotation, select
     try {
       setIsSaving(true);
       await addNegotiationStage(quotation.id, payload, resolvedRevId);
+      if (onSuccess) {
+        await onSuccess();
+      }
       setStageData(getInitialData());
       onClose();
     } catch (err) {

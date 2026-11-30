@@ -55,6 +55,7 @@ import {
   Td,
   PageHeader,
   IconButton,
+  DocumentUploader,
 } from '../../components/ui';
 
 import { useVendorsContext } from '../../context/VendorsContext';
@@ -977,8 +978,8 @@ export default function VendorBankDetailsFormPage({
   const acceptedMaxMB = selectedDocConfig?.maxFileSizeMB || 5;
 
   // Handle file uploads with validation based on API document type constraints
-  const handleFilesUpload = (files) => {
-    if (!files || files.length === 0) return;
+  const handleFilesUpload = (filesOrItems) => {
+    if (!filesOrItems || filesOrItems.length === 0) return;
 
     const currentDoc = selectedDocConfig;
     const maxMB = currentDoc?.maxFileSizeMB || 5;
@@ -995,37 +996,41 @@ export default function VendorBankDetailsFormPage({
 
     const validNewItems = [];
 
-    for (const f of Array.from(files)) {
-      const ext = ('.' + (f.name.split('.').pop() || '')).toLowerCase();
+    for (const item of Array.from(filesOrItems)) {
+      const f = item.file || item;
+      const fileName = item.fileName || f.name || 'document';
+      const ext = ('.' + (fileName.split('.').pop() || '')).toLowerCase();
+
       if (allowedExtList.length > 0 && !allowedExtList.includes(ext)) {
-        toast.error(`File "${f.name}" has invalid extension (${ext}). Allowed: ${allowedExtList.join(', ')}`);
+        toast.error(`File "${fileName}" has invalid extension (${ext}). Allowed: ${allowedExtList.join(', ')}`);
         continue;
       }
 
-      if (f.size > maxMB * 1024 * 1024) {
-        toast.error(`File "${f.name}" exceeds maximum allowed size of ${maxMB} MB.`);
+      if (f.size && f.size > maxMB * 1024 * 1024) {
+        toast.error(`File "${fileName}" exceeds maximum allowed size of ${maxMB} MB.`);
         continue;
       }
 
-      const fileNameClean = (f.name || '').toLowerCase().trim();
+      const fileNameClean = fileName.toLowerCase().trim();
       if (existingNames.has(fileNameClean)) {
-        toast.error(`File "${f.name}" is already attached.`);
+        toast.error(`File "${fileName}" is already attached.`);
         continue;
       }
 
       existingNames.add(fileNameClean);
 
       validNewItems.push({
-        id: `att_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-        documentTypeId: currentDoc?.id || 1,
-        documentName: currentDoc?.documentTypeName || f.name,
-        fileName: f.name,
+        id: item.id || `att_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+        documentTypeId: item.documentTypeId || currentDoc?.id || 1,
+        documentName: item.documentName || item.documentType || currentDoc?.documentTypeName || fileName,
+        fileName: fileName,
         fileSize:
-          f.size > 1048576
+          item.fileSize ||
+          (f.size > 1048576
             ? `${(f.size / (1024 * 1024)).toFixed(1)} MB`
-            : `${Math.max(1, Math.round(f.size / 1024))} KB`,
-        fileType: f.type || 'application/octet-stream',
-        uploadedAt: getTodayISO(),
+            : `${Math.max(1, Math.round((f.size || 0) / 1024))} KB`),
+        fileType: item.fileType || f.type || 'application/octet-stream',
+        uploadedAt: item.uploadedAt || getTodayISO(),
         file: f,
       });
     }
@@ -1602,153 +1607,116 @@ export default function VendorBankDetailsFormPage({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-              {/* Document Type Selector with SearchableSelect */}
-              <div className="md:col-span-1 space-y-1">
-                <SearchableSelect
-                  label="Document Type"
-                  id="bank-doc-type"
-                  options={documentTypeOptions}
-                  value={attDocType}
-                  onChange={(e) => setAttDocType(e.target.value)}
-                  placeholder="Select document type..."
-                  searchPlaceholder="Search document types..."
-                  emptyText="No document types"
-                />
-                <p className="text-2xs text-text-muted mt-1">
-                  Allowed: {acceptedExtStr} &bull; Max {acceptedMaxMB} MB
-                </p>
-              </div>
-
-              {/* File Dropzone */}
-              <div className="md:col-span-2">
-                <span className="mf-label block mb-2">Upload Bank Document</span>
-
-                {/* Native file input placed outside clickable container to prevent event bubbling */}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept={acceptedExtStr}
-                  onChange={(e) => {
-                    handleFilesUpload(e.target.files);
-                    e.target.value = '';
-                  }}
-                  className="hidden"
-                />
-
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDraggingFile(true);
-                  }}
-                  onDragLeave={() => setIsDraggingFile(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDraggingFile(false);
-                    handleFilesUpload(e.dataTransfer.files);
-                  }}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={[
-                    'border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200',
-                    isDraggingFile
-                      ? 'border-primary bg-primary/10 scale-[0.99]'
-                      : 'border-border hover:border-primary/60 bg-bg hover:bg-surface/60',
-                  ].join(' ')}
-                >
-                  <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-1.5 pointer-events-none">
-                    <IconUpload size={17} />
-                  </div>
-                  <p className="text-xs font-medium text-heading pointer-events-none">
-                    <span className="text-primary hover:underline font-semibold">
-                      Click to browse file
-                    </span>{' '}
-                    or drag & drop here
-                  </p>
-                  <p className="text-2xs text-text-muted mt-0.5 pointer-events-none">
-                    Accepted: <strong className="text-heading font-medium">{acceptedExtStr}</strong>{' '}
-                    (Max {acceptedMaxMB} MB)
-                  </p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* ── LEFT (5 Cols): Reusable DocumentUploader ── */}
+              <div className="lg:col-span-5 p-3.5 rounded-xl border border-border bg-surface/40 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-heading">Upload Document</span>
+                  <span className="text-3xs text-text-muted">Bank proof & verification</span>
                 </div>
+                <DocumentUploader
+                  label="Choose & Drag Document(s)"
+                  docTypeLabel="Document Type"
+                  moduleFilter="BANK"
+                  options={documentTypeOptions}
+                  selectedDocTypeId={attDocType}
+                  onDocTypeChange={(val) => setAttDocType(val)}
+                  defaultDocTypeKeyword="Cheque"
+                  multiple={true}
+                  onFilesAdded={handleFilesUpload}
+                  disabled={isSubmitting}
+                  compact={true}
+                />
               </div>
-            </div>
 
-            {/* List of Attached Documents for this Account */}
-            {loadingAttachments ? (
-              <div className="flex items-center gap-2.5 py-2.5 px-3 rounded-lg border border-border bg-surface/50 text-xs text-text-muted">
-                <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" />
-                <span>Fetching banking proof documents...</span>
-              </div>
-            ) : Array.isArray(formState.attachments) && formState.attachments.length > 0 ? (
-              <div className="space-y-1.5 pt-2 border-t border-border/60">
+              {/* ── RIGHT (7 Cols): List of Attached Documents for this Account ── */}
+              <div className="lg:col-span-7 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted block">
-                    Attached Files ({formState.attachments.length})
+                    Attached Files ({formState.attachments?.length || 0})
                   </span>
+                  {pendingDeleteAttachmentIds.length > 0 && (
+                    <span className="text-2xs text-danger font-medium">
+                      ({pendingDeleteAttachmentIds.length} will be deleted on save)
+                    </span>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {formState.attachments.map((att) => (
-                    <div
-                      key={att.id}
-                      className="p-2.5 rounded-lg border border-border bg-surface flex items-center justify-between gap-2 text-xs hover:border-primary/30 transition-colors shadow-2xs min-w-0 overflow-hidden"
-                    >
-                      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                        <div className="p-1.5 rounded-md bg-bg border border-border shrink-0">
-                          {getFileIcon(att.fileName, att.fileType)}
-                        </div>
-                        <div className="min-w-0 flex-1 overflow-hidden pr-1">
-                          {/* Line 1: Primary File Name with clean ellipsis truncation */}
-                          <p
-                            className="font-semibold text-xs text-heading truncate block"
-                            title={att.fileName || att.documentName}
-                          >
-                            {att.fileName || att.documentName}
-                          </p>
 
-                          {/* Line 2: Document Type Badge + File Size + Date */}
-                          <div className="flex items-center gap-1.5 mt-0.5 min-w-0 text-2xs text-text-muted font-mono truncate">
-                            {att.documentName && att.documentName !== att.fileName && (
-                              <Badge
-                                variant="neutral"
-                                size="sm"
-                                className="text-3xs px-1.5 py-0 font-medium shrink-0 max-w-[110px] truncate"
-                                title={att.documentName}
-                              >
-                                {att.documentName}
-                              </Badge>
-                            )}
-                            <span className="truncate">
-                              {att.fileSize || '1 file'} • {att.uploadedAt ? formatDate(att.uploadedAt) : 'Recently'}
-                            </span>
+                {loadingAttachments ? (
+                  <div className="flex items-center gap-2.5 py-4 px-3 rounded-lg border border-border bg-surface/50 text-xs text-text-muted">
+                    <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" />
+                    <span>Fetching banking proof documents...</span>
+                  </div>
+                ) : !formState.attachments || formState.attachments.length === 0 ? (
+                  <div className="min-h-[160px] flex flex-col items-center justify-center p-5 text-center border border-dashed border-border rounded-xl bg-surface/10">
+                    <IconAttachment size={22} className="text-text-muted/60 mb-1.5" />
+                    <p className="text-xs font-medium text-heading">No documents attached yet</p>
+                    <p className="text-2xs text-text-muted mt-0.5 max-w-xs">
+                      Select a document type on the left and upload cancelled cheque, passbook, or bank verification documents.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="border border-border rounded-xl overflow-hidden divide-y divide-border bg-bg max-h-72 overflow-y-auto">
+                    {formState.attachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className="p-2.5 flex items-center justify-between gap-3 hover:bg-surface/40 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                          <div className="p-1.5 rounded-md bg-bg border border-border shrink-0">
+                            {getFileIcon(att.fileName, att.fileType)}
+                          </div>
+                          <div className="min-w-0 flex-1 overflow-hidden pr-1">
+                            <p
+                              className="font-semibold text-xs text-heading truncate block"
+                              title={att.fileName || att.documentName}
+                            >
+                              {att.fileName || att.documentName}
+                            </p>
+                            <div className="flex items-center gap-1.5 mt-0.5 min-w-0 text-2xs text-text-muted font-mono truncate">
+                              {att.documentName && att.documentName !== att.fileName && (
+                                <Badge
+                                  variant="neutral"
+                                  size="sm"
+                                  className="text-3xs px-1.5 py-0 font-medium shrink-0 max-w-[110px] truncate"
+                                  title={att.documentName}
+                                >
+                                  {att.documentName}
+                                </Badge>
+                              )}
+                              <span className="truncate">
+                                {att.fileSize || '1 file'} • {att.uploadedAt ? formatDate(att.uploadedAt) : 'Recently'}
+                              </span>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center gap-1 shrink-0 ml-auto">
-                        <IconButton
-                          icon={IconDownload}
-                          size="sm"
-                          variant="ghost"
-                          title="Download attachment"
-                          aria-label="Download attachment"
-                          onClick={(e) => handleDownloadAttachment(att, e)}
-                          className="hover:text-primary hover:bg-primary/10 h-7 w-7 shrink-0"
-                        />
-                        <IconButton
-                          icon={IconDelete}
-                          size="sm"
-                          variant="ghost"
-                          title="Delete attachment"
-                          aria-label="Delete attachment"
-                          onClick={(e) => handlePromptRemoveAttachment(att, e)}
-                          className="hover:text-danger hover:bg-danger/10 text-danger h-7 w-7 shrink-0"
-                        />
+                        <div className="flex items-center gap-1 shrink-0 ml-auto">
+                          <IconButton
+                            icon={IconDownload}
+                            size="sm"
+                            variant="ghost"
+                            title="Download attachment"
+                            aria-label="Download attachment"
+                            onClick={(e) => handleDownloadAttachment(att, e)}
+                            className="hover:text-primary hover:bg-primary/10 h-7 w-7 shrink-0"
+                          />
+                          <IconButton
+                            icon={IconDelete}
+                            size="sm"
+                            variant="ghost"
+                            title="Delete attachment"
+                            aria-label="Delete attachment"
+                            onClick={(e) => handlePromptRemoveAttachment(att, e)}
+                            className="hover:text-danger hover:bg-danger/10 text-danger h-7 w-7 shrink-0"
+                          />
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            ) : null}
+            </div>
           </div>
 
           {/* Action Buttons */}

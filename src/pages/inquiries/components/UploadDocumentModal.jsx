@@ -15,7 +15,7 @@ import {
   IconLayers,
   IconUpload,
 } from '../../../constants/icons';
-import { Modal, Button, CancelButton, Input, SearchableSelect, Textarea } from '../../../components/ui';
+import { Modal, Button, CancelButton, Input, SearchableSelect, Textarea, DocumentUploader } from '../../../components/ui';
 import { useInquiryDocumentsContext } from '../../../context/InquiryDocumentsContext';
 import { useDocumentTypesContext } from '../../../context/DocumentTypesContext';
 import { useInquiriesContext } from '../../../context/InquiriesContext';
@@ -316,38 +316,43 @@ export default function UploadDocumentModal({
           </div>
         )}
 
-        {/* ADD MODE: Document Type Select */}
-        {!isNewVersion && (
-          <div className="space-y-1.5">
-            <SearchableSelect
-              id="doc-type-select"
-              name="documentTypeId"
-              label="Document Type"
-              placeholder="Select document category..."
-              required
-              options={typeOptions}
-              value={documentTypeId}
-              onChange={handleDocTypeChange}
-              error={typeError}
-            />
-
-            {activeDocType && (
-              <p className="text-xs text-text-muted flex items-center gap-1.5 pt-0.5">
-                <span>Allowed:</span>
-                <span className="font-mono text-heading font-semibold">
-                  {formatAllowedExtensions(activeDocType, ', ')}
-                </span>
-                <span>• Max:</span>
-                <span className="font-mono text-heading font-semibold">
-                  {activeDocType.maxSizeMB} MB
-                </span>
-                {activeDocType.isMandatory && (
-                  <span className="text-warning font-semibold ml-1">(Mandatory for RFQ)</span>
-                )}
-              </p>
-            )}
-          </div>
-        )}
+        {/* Reusable Document Uploader */}
+        <DocumentUploader
+          label={isNewVersion ? 'New Version File' : 'Attachment File'}
+          required
+          showDocTypeSelect={!isNewVersion}
+          docTypeLabel="Document Type"
+          moduleFilter="INQUIRY"
+          options={typeOptions}
+          selectedDocTypeId={documentTypeId}
+          onDocTypeChange={(val) => handleDocTypeChange(val)}
+          value={
+            selectedFile
+              ? {
+                  fileName: selectedFile.name,
+                  fileSize: formatFileSizeKB(Math.round(selectedFile.size / 1024)),
+                  documentType: activeDocType?.documentTypeName || activeDocType?.typeName || 'Document',
+                  file: selectedFile,
+                }
+              : null
+          }
+          onChange={(val) => {
+            if (!val) {
+              setSelectedFile(null);
+              setFileError('');
+            } else {
+              setSelectedFile(val.file);
+              setFileError('');
+              if (!isNewVersion && !documentTitle.trim()) {
+                const baseName = val.fileName.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+                setDocumentTitle(baseName);
+                if (titleError) setTitleError('');
+              }
+            }
+          }}
+          error={fileError || typeError}
+          compact={false}
+        />
 
         {/* ADD MODE: Document Title */}
         {!isNewVersion && (
@@ -366,92 +371,6 @@ export default function UploadDocumentModal({
             error={titleError}
           />
         )}
-
-        {/* File Picker Drag & Drop Area */}
-        <div className="flex flex-col gap-1.5">
-          <span className="mf-label block">Attachment File <span className="mf-required" aria-hidden="true">*</span></span>
-
-          {/* Native file input hidden for custom drag-drop styling */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            onChange={handleFileChange}
-            accept={formatAllowedExtensions(activeDocType, ',') || undefined}
-            className="hidden"
-            id="inquiry-file-upload-input"
-          />
-
-          <div
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={[
-              'border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all duration-150',
-              isDragging
-                ? 'border-primary bg-primary/10'
-                : fileError
-                  ? 'border-danger/60 bg-danger/5'
-                  : selectedFile
-                    ? 'border-primary/50 bg-primary/5'
-                    : 'border-border hover:border-primary/50 hover:bg-surface/50 bg-bg',
-            ].join(' ')}
-          >
-            {selectedFile ? (
-              <div className="flex items-center justify-between gap-3 text-left">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <IconDocumentTypes size={22} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-heading font-mono truncate">
-                      {selectedFile.name}
-                    </p>
-                    <p className="text-xs text-text-muted font-mono tabular-nums">
-                      {formatFileSizeKB(Math.round(selectedFile.size / 1024))}
-                    </p>
-                  </div>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedFile(null);
-                    setFileError('');
-                    if (fileInputRef.current) fileInputRef.current.value = '';
-                  }}
-                  className="text-text-muted hover:text-danger hover:bg-surface text-xs h-8 px-2"
-                >
-                  <IconClose size={15} className="mr-1" />
-                  Change
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center py-2">
-                <IconUpload size={32} className="text-primary/70 mb-2" />
-                <p className="text-sm font-semibold text-heading">
-                  Click to select file or drag & drop here
-                </p>
-                <p className="text-xs text-text-muted mt-1">
-                  {activeDocType
-                    ? `Supported: ${formatAllowedExtensions(activeDocType, ', ')} • Max: ${activeDocType.maxFileSizeMB || activeDocType.maxSizeMB || 25}MB`
-                    : 'Select a document type to view allowed file formats'}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Inline File Validation Error */}
-          {fileError && (
-            <p className="text-xs text-danger flex items-center gap-1 mt-0.5">
-              <IconError size={13} className="shrink-0" />
-              <span>{fileError}</span>
-            </p>
-          )}
-        </div>
 
         {/* Remarks / Change Notes */}
         <Textarea
