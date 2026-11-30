@@ -13,35 +13,36 @@ import {
   Search,
   FileText,
 } from 'lucide-react';
-import { PageHeader, Card, Badge, Button, Input } from '../../components/ui';
+import { PageHeader, Card, Button, Input } from '../../components/ui';
 import { IconChartBar } from '../../constants/icons';
 import { useAuthContext } from '../../context/AuthContext';
 import { hasRolePermission } from '../../constants/roles';
 import { reportService } from '../../services';
+import { REPORT_CONFIGS } from './reportConfigs';
 
 // Role access matrix mapped by endpoint slug
 const REPORT_ROLE_ACCESS = {
-  'inquiry-register':        ['ADMIN', 'MANAGER', 'USER'],
-  'pending-follow-up':       ['ADMIN', 'MANAGER', 'USER'],
-  'sales-funnel':            ['ADMIN', 'MANAGER'],
-  'lost-business':           ['ADMIN', 'MANAGER'],
+  'inquiry-register': ['ADMIN', 'MANAGER', 'USER'],
+  'pending-follow-up': ['ADMIN', 'MANAGER', 'USER'],
+  'sales-funnel': ['ADMIN', 'MANAGER'],
+  'lost-business': ['ADMIN', 'MANAGER'],
   'lead-source-performance': ['ADMIN', 'MANAGER'],
-  'deal-pipeline':           ['ADMIN', 'MANAGER', 'USER'],
-  'quotation-register':      ['ADMIN', 'MANAGER', 'USER'],
-  'price-discount':          ['ADMIN', 'MANAGER'],
-  'order-book':              ['ADMIN', 'MANAGER'],
-  'pending-delivery':        ['ADMIN', 'MANAGER'],
-  'product-sales':           ['ADMIN', 'MANAGER'],
-  'tax-summary':             ['ADMIN', 'MANAGER'],
-  'client-business':         ['ADMIN', 'MANAGER', 'USER'],
-  'salesperson-scorecard':   ['ADMIN', 'MANAGER', 'USER'],
-  'project-status':          ['ADMIN', 'MANAGER'],
-  'project-cost':            ['ADMIN', 'MANAGER'],
-  'pending-approvals':       ['ADMIN', 'MANAGER', 'USER'],
-  'approval-history':        ['ADMIN', 'MANAGER'],
-  'client-directory':        ['ADMIN', 'MANAGER', 'USER'],
-  'vendor-compliance':       ['ADMIN', 'MANAGER', 'PROCUREMENT'],
-  'product-catalogue':       ['ADMIN', 'MANAGER', 'USER'],
+  'deal-pipeline': ['ADMIN', 'MANAGER', 'USER'],
+  'quotation-register': ['ADMIN', 'MANAGER', 'USER'],
+  'price-discount': ['ADMIN', 'MANAGER'],
+  'order-book': ['ADMIN', 'MANAGER'],
+  'pending-delivery': ['ADMIN', 'MANAGER'],
+  'product-sales': ['ADMIN', 'MANAGER'],
+  'tax-summary': ['ADMIN', 'MANAGER'],
+  'client-business': ['ADMIN', 'MANAGER', 'USER'],
+  'salesperson-scorecard': ['ADMIN', 'MANAGER', 'USER'],
+  'project-status': ['ADMIN', 'MANAGER'],
+  'project-cost': ['ADMIN', 'MANAGER'],
+  'pending-approvals': ['ADMIN', 'MANAGER', 'USER'],
+  'approval-history': ['ADMIN', 'MANAGER'],
+  'client-directory': ['ADMIN', 'MANAGER', 'USER'],
+  'vendor-compliance': ['ADMIN', 'MANAGER', 'PROCUREMENT'],
+  'product-catalogue': ['ADMIN', 'MANAGER', 'USER'],
 };
 
 // Fixed display order of business areas
@@ -67,14 +68,6 @@ const checkReportAccess = (report, user) => {
   const userRoles = user?.roles?.length ? user.roles : (user?.primaryRole ? [user.primaryRole] : []);
   return hasRolePermission(userRoles, allowed);
 };
-
-// Priority badge variant resolver
-function getPriorityBadgeVariant(priority = '') {
-  const p = String(priority).trim().toUpperCase();
-  if (p === 'P1') return 'success';
-  if (p === 'P2') return 'info';
-  return 'neutral';
-}
 
 export default function ReportsHubPage() {
   const navigate = useNavigate();
@@ -115,11 +108,11 @@ export default function ReportsHubPage() {
     // 2. Search filter
     const filtered = q
       ? accessible.filter(
-          (r) =>
-            r.name?.toLowerCase().includes(q) ||
-            r.description?.toLowerCase().includes(q) ||
-            r.code?.toLowerCase().includes(q)
-        )
+        (r) =>
+          r.name?.toLowerCase().includes(q) ||
+          r.description?.toLowerCase().includes(q) ||
+          r.code?.toLowerCase().includes(q)
+      )
       : accessible;
 
     // 3. Group by business area
@@ -269,13 +262,8 @@ export default function ReportsHubPage() {
                     <div>
                       <div className="flex items-start justify-between gap-2 mb-1.5">
                         <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">
-                          {report.name}
+                          {REPORT_CONFIGS[getSlug(report.endpoint)]?.title || report.name}
                         </h4>
-                        {report.priority && (
-                          <Badge variant={getPriorityBadgeVariant(report.priority)} size="sm">
-                            {report.priority}
-                          </Badge>
-                        )}
                       </div>
                       <p className="text-xs text-text-muted leading-relaxed line-clamp-2">
                         {report.description}
