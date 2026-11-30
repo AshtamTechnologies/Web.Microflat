@@ -1,38 +1,26 @@
 /**
- * VendorDashboardPage — Executive overview of vendor onboarding, approval pipeline, and geographic distribution.
+ * VendorDashboardPage — Executive overview of vendor onboarding, approval pipeline, and category distribution.
  *
  * Route: /vendors/dashboard
- * Static Executive Dashboard with:
- *   - Static KPI Metrics (Total, Active, Pending Approval, Inactive).
+ * Fully Dynamic Executive Dashboard:
+ *   - Real-time KPI Metrics from GET /api/vendors/summary (Total, Active, Pending Approval, Inactive).
  *   - Visual Recharts:
- *       1. Approval Pipeline (Donut chart with Approved / Pending / Rejected Breakdown).
- *       2. Vendors by Top States (Horizontal bar chart).
- *   - Interactive Pending Approvals panel.
- *   - Recently Added Vendors stream.
+ *       1. Approval Pipeline (Donut chart with minAngle={10}, activeShape pop-out, and interactive bidirectional legend).
+ *       2. Vendors by Category (Horizontal bar chart with distinct colors for Goods, Services, Others & Unassigned).
+ *   - Interactive Pending Approvals panel from GET /api/vendors?approvalStatus=2.
+ *   - Recently Added Vendors stream from GET /api/vendors?pageSize=5.
  *   - Responsive layout adapting from 4-across desktop to stacked mobile.
+ *   - Consistent UI using MicroFlat design system components and tokens.
  */
 
-import { useState } from 'react';
-import {
-  IconAdd,
-  IconBuilding2,
-  IconCalendar,
-  IconChevronRight,
-  IconClock,
-  IconError,
-  IconLocation,
-  IconSparkles,
-  IconSuccess,
-  IconVendor,
-  IconView,
-  IconXCircle,
-} from '../../constants/icons';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ResponsiveContainer,
   PieChart,
   Pie,
   Cell,
+  Sector,
   Tooltip as RechartsTooltip,
   BarChart,
   Bar,
@@ -43,144 +31,41 @@ import {
 import toast from 'react-hot-toast';
 
 import {
+  IconAdd,
+  IconBuilding2,
+  IconCalendar,
+  IconChevronRight,
+  IconClock,
+  IconLocation,
+  IconRefresh,
+  IconSparkles,
+  IconSuccess,
+  IconVendor,
+  IconView,
+  IconXCircle,
+} from '../../constants/icons';
+
+import {
   Button,
-  CancelButton,
   Card,
   Badge,
-  Modal,
   PageHeader,
-  Textarea,
   IconButton,
+  EmptyState,
+  ErrorBanner,
 } from '../../components/ui';
 import { chartColors } from '../../config/chartColors';
 import { formatDate } from '../../utils/dateUtils';
+import { vendorService } from '../../services';
 
-/* ── Static Dashboard Datasets ────────────────────────────────────────────── */
-const STATIC_KPIS = {
-  total: 48,
-  active: 42,
-  activePct: 88,
-  pending: 4,
-  pendingPct: 8,
-  inactive: 2,
-};
-
-const STATIC_APPROVAL_CHART_DATA = [
-  {
-    name: 'Approved',
-    value: 42,
-    percentage: 88,
-    color: chartColors.success,
-  },
-  {
-    name: 'Pending',
-    value: 4,
-    percentage: 8,
-    color: chartColors.warning,
-  },
-  {
-    name: 'Rejected',
-    value: 2,
-    percentage: 4,
-    color: chartColors.danger,
-  },
-];
-
-const STATIC_STATE_CHART_DATA = [
-  { state: 'Gujarat', count: 18 },
-  { state: 'Maharashtra', count: 12 },
-  { state: 'Karnataka', count: 8 },
-  { state: 'Tamil Nadu', count: 5 },
-  { state: 'Delhi NCR', count: 3 },
-  { state: 'Rajasthan', count: 2 },
-];
-
-const INITIAL_PENDING_APPROVALS = [
-  {
-    id: 1049,
-    vendorName: 'Apex Precision Tools Ltd.',
-    vendorCode: 'VND-1049',
-    city: 'Pune, Maharashtra',
-    effectiveDate: '2026-11-18',
-    createdOn: '2026-11-18',
-    category: 'CNC Machining',
-  },
-  {
-    id: 1050,
-    vendorName: 'Surat Steel & Forgings',
-    vendorCode: 'VND-1050',
-    city: 'Surat, Gujarat',
-    effectiveDate: '2026-11-17',
-    createdOn: '2026-11-17',
-    category: 'Raw Material',
-  },
-  {
-    id: 1051,
-    vendorName: 'Zenith Hydraulics & Valves',
-    vendorCode: 'VND-1051',
-    city: 'Bengaluru, Karnataka',
-    effectiveDate: '2026-11-15',
-    createdOn: '2026-11-15',
-    category: 'Hydraulic Parts',
-  },
-  {
-    id: 1052,
-    vendorName: 'Krupa Electro-Platers',
-    vendorCode: 'VND-1052',
-    city: 'Ahmedabad, Gujarat',
-    effectiveDate: '2026-11-14',
-    createdOn: '2026-11-14',
-    category: 'Surface Treatment',
-  },
-];
-
-const STATIC_RECENTLY_ADDED_VENDORS = [
-  {
-    id: 1048,
-    vendorName: 'Precision Castings Pvt Ltd',
-    vendorCode: 'VND-1048',
-    city: 'Rajkot, Gujarat',
-    effectiveDate: '2026-11-12',
-    createdOn: '2026-11-12',
-    isActive: true,
-  },
-  {
-    id: 1047,
-    vendorName: 'Bharat Fasteners & Hardware',
-    vendorCode: 'VND-1047',
-    city: 'Mumbai, Maharashtra',
-    effectiveDate: '2026-11-10',
-    createdOn: '2026-11-10',
-    isActive: true,
-  },
-  {
-    id: 1046,
-    vendorName: 'Mechatronics Automations',
-    vendorCode: 'VND-1046',
-    city: 'Vadodara, Gujarat',
-    effectiveDate: '2026-11-08',
-    createdOn: '2026-11-08',
-    isActive: true,
-  },
-  {
-    id: 1045,
-    vendorName: 'Sterling Polymer Solutions',
-    vendorCode: 'VND-1045',
-    city: 'Chennai, Tamil Nadu',
-    effectiveDate: '2026-11-05',
-    createdOn: '2026-11-05',
-    isActive: true,
-  },
-  {
-    id: 1044,
-    vendorName: 'Acu-Tech Calibration Labs',
-    vendorCode: 'VND-1044',
-    city: 'Bengaluru, Karnataka',
-    effectiveDate: '2026-11-02',
-    createdOn: '2026-11-02',
-    isActive: false,
-  },
-];
+/* ── Format Percentage Helper (<0.1% for low non-zero values) ──────────────── */
+function formatPercentage(count, total) {
+  if (!total || count <= 0) return '0%';
+  const raw = (count / total) * 100;
+  if (raw < 0.1) return '<0.1%';
+  if (raw < 1) return `${raw.toFixed(1)}%`;
+  return `${Math.round(raw)}%`;
+}
 
 /* ── Custom Pie Tooltip ─────────────────────────────────────────────────────── */
 function CustomPieTooltip({ active, payload }) {
@@ -196,7 +81,7 @@ function CustomPieTooltip({ active, payload }) {
           <span className="font-semibold text-heading">{data.name}</span>
         </div>
         <div className="mt-1 text-text-muted font-mono">
-          <strong className="text-heading font-medium">{data.value}</strong> vendors ({data.payload.percentage}%)
+          <strong className="text-heading font-medium">{data.value.toLocaleString()}</strong> {data.value === 1 ? 'vendor' : 'vendors'} ({data.payload.percentage})
         </div>
       </div>
     );
@@ -204,15 +89,39 @@ function CustomPieTooltip({ active, payload }) {
   return null;
 }
 
-/* ── Custom Bar Tooltip ─────────────────────────────────────────────────────── */
+/* ── Active Pie Shape on Hover ─────────────────────────────────────────────── */
+function renderActiveShape(props) {
+  const { cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill } = props;
+  return (
+    <g>
+      <Sector
+        cx={cx}
+        cy={cy}
+        innerRadius={innerRadius - 2}
+        outerRadius={outerRadius + 5}
+        startAngle={startAngle}
+        endAngle={endAngle}
+        fill={fill}
+      />
+    </g>
+  );
+}
+
+/* ── Custom Bar Tooltip (Category Distribution) ────────────────────────────── */
 function CustomBarTooltip({ active, payload }) {
   if (active && payload && payload.length) {
     const data = payload[0];
     return (
       <div className="bg-bg/95 backdrop-blur-md border border-border px-3 py-2 rounded-xl shadow-lg text-xs">
-        <div className="font-semibold text-heading">{data.payload.state}</div>
+        <div className="flex items-center gap-2">
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: data.payload.color }}
+          />
+          <span className="font-semibold text-heading">{data.payload.category}</span>
+        </div>
         <div className="mt-1 text-text-muted font-mono">
-          <strong className="text-primary font-bold">{data.value}</strong> registered {data.value === 1 ? 'vendor' : 'vendors'}
+          <strong className="text-heading font-medium">{data.value.toLocaleString()}</strong> {data.value === 1 ? 'vendor' : 'vendors'} ({data.payload.percentage})
         </div>
       </div>
     );
@@ -220,22 +129,21 @@ function CustomBarTooltip({ active, payload }) {
   return null;
 }
 
-/* ── KPI Metric Card Component ──────────────────────────────────────────────── */
-function MetricCard({ label, value, subtext, icon: Icon, iconColor, iconBg, trend, onClick, title }) {
+/* ── KPI Metric Card Component with Loading Skeleton ───────────────────────── */
+function MetricCard({ label, value, subtext, icon: Icon, iconColor, iconBg, trend, onClick, isLoading }) {
   return (
     <Card
       padding="md"
-      onClick={onClick}
+      onClick={!isLoading ? onClick : undefined}
       className={`bg-bg relative overflow-hidden group transition-all duration-200 ${
-        onClick
+        onClick && !isLoading
           ? 'cursor-pointer hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5'
           : ''
       }`}
-      title={title || (onClick ? `Filter by ${label}` : undefined)}
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
+      role={onClick && !isLoading ? 'button' : undefined}
+      tabIndex={onClick && !isLoading ? 0 : undefined}
       onKeyDown={(e) => {
-        if (onClick && (e.key === 'Enter' || e.key === ' ')) {
+        if (onClick && !isLoading && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           onClick();
         }
@@ -244,10 +152,10 @@ function MetricCard({ label, value, subtext, icon: Icon, iconColor, iconBg, tren
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5 flex-1 min-w-0">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-text-muted uppercase tracking-wider block truncate">
+            <span className="text-xs font-semibold text-text-muted uppercase tracking-wider block">
               {label}
             </span>
-            {onClick && (
+            {onClick && !isLoading && (
               <IconChevronRight
                 size={14}
                 className="text-text-muted opacity-0 group-hover:opacity-100 group-hover:text-primary group-hover:translate-x-0.5 transition-all"
@@ -255,14 +163,23 @@ function MetricCard({ label, value, subtext, icon: Icon, iconColor, iconBg, tren
               />
             )}
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-heading">
-            {value}
-          </div>
-          {subtext && (
-            <p className="text-xs text-text-muted flex items-center gap-1 truncate">
-              {trend}
-              <span>{subtext}</span>
-            </p>
+          {isLoading ? (
+            <div className="space-y-2 py-1">
+              <div className="h-7 w-20 bg-surface animate-pulse rounded" />
+              <div className="h-3 w-32 bg-surface animate-pulse rounded" />
+            </div>
+          ) : (
+            <>
+              <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-heading">
+                {value}
+              </div>
+              {subtext && (
+                <p className="text-xs text-text-muted flex items-center gap-1">
+                  {trend}
+                  <span>{subtext}</span>
+                </p>
+              )}
+            </>
           )}
         </div>
         <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${iconBg} ${iconColor} transition-transform duration-200 group-hover:scale-105`}>
@@ -276,92 +193,273 @@ function MetricCard({ label, value, subtext, icon: Icon, iconColor, iconBg, tren
 export default function VendorDashboardPage() {
   const navigate = useNavigate();
 
-  // Interactive pending approvals list
-  const [pendingApprovals, setPendingApprovals] = useState(INITIAL_PENDING_APPROVALS);
+  // Dynamic Dashboard States
+  const [summary, setSummary] = useState({
+    total: 0,
+    active: 0,
+    inactive: 0,
+    draft: 0,
+    pendingApproval: 0,
+    rejected: 0,
+    pendingChanges: 0,
+  });
+  const [approvalChartData, setApprovalChartData] = useState([]);
+  const [categoryChartData, setCategoryChartData] = useState([]);
+  const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [recentVendors, setRecentVendors] = useState([]);
+  const [hoveredPieIndex, setHoveredPieIndex] = useState(null);
 
-  // Modal state for rejection workflow
-  const [rejectingVendor, setRejectingVendor] = useState(null);
-  const [rejectComments, setRejectComments] = useState('');
-  const [actionLoading, setActionLoading] = useState(false);
+  // Loading & Error States
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState(null);
 
-  /* ── Confirm Reject Handler ──────────────────────────────────────────────── */
-  function handleConfirmReject() {
-    if (!rejectingVendor) return;
-    setActionLoading(true);
-    setTimeout(() => {
-      setPendingApprovals((prev) => prev.filter((v) => v.id !== rejectingVendor.id));
-      toast.success(`Vendor ${rejectingVendor.vendorName} rejected`);
-      setRejectingVendor(null);
-      setRejectComments('');
-      setActionLoading(false);
-    }, 300);
-  }
+  /* ── Fetch Dashboard Data from Backend APIs ───────────────────────────────── */
+  const loadDashboardData = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
+    setError(null);
+
+    try {
+      // Parallel requests for summary, pending approvals, recent vendors, and category counts
+      const [summaryRes, pendingRes, recentRes, goodsRes, servicesRes, othersRes] = await Promise.allSettled([
+        vendorService.getVendorSummary(),
+        vendorService.listVendors({ approvalStatus: 2, pageSize: 5 }),
+        vendorService.listVendors({ pageNumber: 1, pageSize: 5 }),
+        vendorService.listVendors({ vendorCategory: 'Goods', pageSize: 1 }),
+        vendorService.listVendors({ vendorCategory: 'Services', pageSize: 1 }),
+        vendorService.listVendors({ vendorCategory: 'Others', pageSize: 1 }),
+      ]);
+
+      // 1. Process Summary KPI Data
+      const summaryData = summaryRes.status === 'fulfilled' && summaryRes.value
+        ? summaryRes.value
+        : {
+            total: 0,
+            active: 0,
+            inactive: 0,
+            draft: 0,
+            pendingApproval: 0,
+            rejected: 0,
+            pendingChanges: 0,
+          };
+      setSummary(summaryData);
+
+      const totalCount = summaryData.total || 0;
+      const pendingCount = summaryData.pendingApproval ?? 0;
+      const rejectedCount = summaryData.rejected ?? 0;
+      const draftCount = summaryData.draft ?? 0;
+      const approvedCount = Math.max(0, totalCount - pendingCount - rejectedCount - draftCount);
+
+      // 2. Build Approval Pipeline Chart Data
+      const approvalSlices = [
+        {
+          name: 'Approved',
+          value: approvedCount,
+          percentage: formatPercentage(approvedCount, totalCount),
+          color: chartColors.success,
+        },
+        {
+          name: 'Pending',
+          value: pendingCount,
+          percentage: formatPercentage(pendingCount, totalCount),
+          color: chartColors.warning,
+        },
+        {
+          name: 'Rejected',
+          value: rejectedCount,
+          percentage: formatPercentage(rejectedCount, totalCount),
+          color: chartColors.danger,
+        },
+      ];
+      if (draftCount > 0) {
+        approvalSlices.push({
+          name: 'Draft',
+          value: draftCount,
+          percentage: formatPercentage(draftCount, totalCount),
+          color: chartColors.gray400 || '#94a3b8',
+        });
+      }
+      setApprovalChartData(approvalSlices);
+
+      // 3. Process Pending Approvals List
+      if (pendingRes.status === 'fulfilled' && pendingRes.value) {
+        const pendingItems = Array.isArray(pendingRes.value.items)
+          ? pendingRes.value.items
+          : Array.isArray(pendingRes.value)
+          ? pendingRes.value
+          : [];
+        setPendingApprovals(pendingItems);
+      }
+
+      // 4. Process Recently Added Vendors List
+      if (recentRes.status === 'fulfilled' && recentRes.value) {
+        const recentItems = Array.isArray(recentRes.value.items)
+          ? recentRes.value.items
+          : Array.isArray(recentRes.value)
+          ? recentRes.value
+          : [];
+        setRecentVendors(recentItems);
+      }
+
+      // 5. Build Category Distribution Chart Data (Option 2 with distinct colors)
+      const goodsCount = goodsRes.status === 'fulfilled' ? (goodsRes.value?.totalCount ?? 0) : 0;
+      const servicesCount = servicesRes.status === 'fulfilled' ? (servicesRes.value?.totalCount ?? 0) : 0;
+      const othersCount = othersRes.status === 'fulfilled' ? (othersRes.value?.totalCount ?? 0) : 0;
+      const categorizedSum = goodsCount + servicesCount + othersCount;
+      const uncategorizedCount = Math.max(0, totalCount - categorizedSum);
+
+      const categoryItems = [
+        {
+          category: 'Goods',
+          count: goodsCount,
+          percentage: formatPercentage(goodsCount, totalCount),
+          color: chartColors.brand500 || '#0ea5e9',
+        },
+        {
+          category: 'Services',
+          count: servicesCount,
+          percentage: formatPercentage(servicesCount, totalCount),
+          color: chartColors.accent500 || '#6366f1',
+        },
+        {
+          category: 'Others',
+          count: othersCount,
+          percentage: formatPercentage(othersCount, totalCount),
+          color: chartColors.warning || '#f59e0b',
+        },
+      ];
+
+      if (uncategorizedCount > 0) {
+        categoryItems.push({
+          category: 'Unassigned',
+          count: uncategorizedCount,
+          percentage: formatPercentage(uncategorizedCount, totalCount),
+          color: chartColors.gray400 || '#94a3b8',
+        });
+      }
+      setCategoryChartData(categoryItems);
+
+      if (isManualRefresh) {
+        toast.success('Dashboard metrics refreshed');
+      }
+    } catch (err) {
+      console.error('[VendorDashboardPage] Failed to load dashboard data:', err);
+      setError(err?.message || 'Failed to load vendor dashboard metrics.');
+      if (isManualRefresh) {
+        toast.error('Failed to refresh dashboard');
+      }
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDashboardData(false);
+  }, [loadDashboardData]);
+
+  // Derived calculations
+  const total = summary.total || 0;
+  const activeCount = summary.active || 0;
+  const activePct = total > 0 ? Math.round((activeCount / total) * 100) : 0;
+  const pendingCount = summary.pendingApproval || pendingApprovals.length || 0;
+  const inactiveCount = summary.inactive || 0;
 
   return (
     <div className="space-y-4 sm:space-y-6 w-full pb-8 sm:pb-12">
       {/* ── 1. Page Header ── */}
       <PageHeader
         title="Vendor Dashboard"
-        subtitle="Overview of vendor onboarding and approvals"
+        subtitle="Executive overview of vendor onboarding, pipeline, and supplier distribution"
         icon={<IconVendor className="h-6 w-6 sm:h-7 sm:w-7 text-primary shrink-0" aria-hidden="true" />}
         showProcessFlow={false}
         actions={
-          <Link to="/vendors/new" className="w-full sm:w-auto">
-            <Button variant="primary" size="md" className="w-full sm:w-auto shadow-xs justify-center">
-              <IconAdd size={16} className="mr-1.5 shrink-0" aria-hidden="true" />
-              <span>Add Vendor</span>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              size="md"
+              className="w-full sm:w-auto justify-center"
+              onClick={() => loadDashboardData(true)}
+              disabled={isLoading || isRefreshing}
+              title="Refresh Dashboard"
+            >
+              <IconRefresh
+                size={16}
+                className={`mr-1.5 shrink-0 ${isRefreshing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Refresh</span>
             </Button>
-          </Link>
+            <Link to="/vendors/new" className="w-full sm:w-auto">
+              <Button variant="primary" size="md" className="w-full sm:w-auto shadow-xs justify-center">
+                <IconAdd size={16} className="mr-1.5 shrink-0" aria-hidden="true" />
+                <span>Add Vendor</span>
+              </Button>
+            </Link>
+          </div>
         }
       />
+
+      {/* ── Error Banner ── */}
+      {error && (
+        <ErrorBanner
+          message={error}
+          variant="danger"
+          onDismiss={() => setError(null)}
+        />
+      )}
 
       {/* ── 2. KPI Metrics Row (4 Cards) ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6">
         {/* Total Vendors */}
         <MetricCard
           label="Total Vendors"
-          value={STATIC_KPIS.total}
+          value={total.toLocaleString()}
           subtext="Registered in directory"
           icon={IconBuilding2}
           iconBg="bg-primary/10"
           iconColor="text-primary"
-          title="Click to view all vendors"
+          isLoading={isLoading}
           onClick={() => navigate('/vendors?filter=ALL')}
         />
 
         {/* Active Vendors */}
         <MetricCard
           label="Active"
-          value={STATIC_KPIS.active}
-          subtext={`${STATIC_KPIS.activePct}% of total suppliers`}
+          value={activeCount.toLocaleString()}
+          subtext={`${activePct}% of total suppliers`}
           icon={IconSuccess}
           iconBg="bg-success/10"
           iconColor="text-success"
-          title="Click to view active vendors"
+          isLoading={isLoading}
           onClick={() => navigate('/vendors?status=ACTIVE&approval=ALL')}
         />
 
         {/* Pending Approval */}
         <MetricCard
           label="Pending Approval"
-          value={pendingApprovals.length}
-          subtext={pendingApprovals.length > 0 ? 'Requires QA verification' : 'All reviews cleared'}
+          value={pendingCount.toLocaleString()}
+          subtext={pendingCount > 0 ? 'Requires QA verification' : 'All reviews cleared'}
           icon={IconClock}
           iconBg="bg-warning/10"
           iconColor="text-warning"
-          title="Click to view pending approval vendors"
+          isLoading={isLoading}
           onClick={() => navigate('/vendors?status=ALL&approval=Pending')}
         />
 
         {/* Inactive Vendors */}
         <MetricCard
           label="Inactive"
-          value={STATIC_KPIS.inactive}
-          subtext="Temporarily suspended"
+          value={inactiveCount.toLocaleString()}
+          subtext={summary.pendingChanges > 0 ? `${summary.pendingChanges} revision(s) in progress` : 'Temporarily suspended'}
           icon={IconXCircle}
           iconBg="bg-danger/10"
           iconColor="text-danger"
-          title="Click to view inactive vendors"
+          isLoading={isLoading}
           onClick={() => navigate('/vendors?status=INACTIVE&approval=ALL')}
         />
       </div>
@@ -376,102 +474,161 @@ export default function VendorDashboardPage() {
               <p className="text-xs text-text-muted truncate">Breakdown by current review state</p>
             </div>
             <span className="text-xs font-mono text-text-muted bg-surface px-2 py-0.5 rounded border border-border shrink-0">
-              {STATIC_KPIS.total} Total
+              {total.toLocaleString()} Total
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-center min-h-[220px] sm:min-h-[240px]">
-            {/* Donut Chart */}
-            <div className="sm:col-span-7 h-[190px] sm:h-[220px] w-full flex items-center justify-center relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={STATIC_APPROVAL_CHART_DATA}
-                    innerRadius={50}
-                    outerRadius={80}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {STATIC_APPROVAL_CHART_DATA.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} stroke={chartColors.bg} strokeWidth={2} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip content={<CustomPieTooltip />} />
-                </PieChart>
-              </ResponsiveContainer>
-              {/* Donut Center Label */}
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-xl sm:text-2xl font-bold font-mono text-heading leading-none">
-                  {STATIC_KPIS.total}
-                </span>
-                <span className="text-2xs sm:text-2xs text-text-muted mt-0.5">Vendors</span>
+          {isLoading ? (
+            <div className="h-[220px] sm:h-[240px] w-full flex items-center justify-center">
+              <div className="animate-spin rounded-full h-8 w-8 border-2 border-primary border-t-transparent" />
+            </div>
+          ) : total === 0 ? (
+            <EmptyState
+              icon={IconBuilding2}
+              title="No vendors recorded"
+              description="Supplier data will appear here once vendors are onboarded."
+              className="py-10"
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-center min-h-[220px] sm:min-h-[240px]">
+              {/* Donut Chart with guaranteed minAngle for small slices */}
+              <div className="sm:col-span-6 h-[190px] sm:h-[220px] w-full flex items-center justify-center relative">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={approvalChartData}
+                      innerRadius={50}
+                      outerRadius={80}
+                      paddingAngle={3}
+                      minAngle={10}
+                      dataKey="value"
+                      activeIndex={hoveredPieIndex}
+                      activeShape={renderActiveShape}
+                      onMouseEnter={(_, index) => setHoveredPieIndex(index)}
+                      onMouseLeave={() => setHoveredPieIndex(null)}
+                    >
+                      {approvalChartData.map((entry, index) => (
+                        <Cell
+                          key={`cell-${index}`}
+                          fill={entry.color}
+                          stroke={chartColors.bg}
+                          strokeWidth={hoveredPieIndex === index ? 3 : 2}
+                          className="transition-all duration-200 cursor-pointer"
+                        />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip content={<CustomPieTooltip />} />
+                  </PieChart>
+                </ResponsiveContainer>
+                {/* Donut Center Label */}
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span className="text-xl sm:text-2xl font-bold font-mono text-heading leading-none">
+                    {total.toLocaleString()}
+                  </span>
+                  <span className="text-2xs sm:text-2xs text-text-muted mt-0.5">Vendors</span>
+                </div>
+              </div>
+
+              {/* Interactive Legend with Bidirectional Hover */}
+              <div className="sm:col-span-6 flex flex-col justify-center space-y-1.5 sm:space-y-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/50 pl-0 sm:pl-3">
+                {approvalChartData.map((item, index) => {
+                  const isHovered = hoveredPieIndex === index;
+                  return (
+                    <div
+                      key={item.name}
+                      onMouseEnter={() => setHoveredPieIndex(index)}
+                      onMouseLeave={() => setHoveredPieIndex(null)}
+                      className={`flex items-center justify-between gap-3 text-xs py-1.5 px-2 rounded-lg cursor-pointer transition-all duration-150 ${
+                        isHovered
+                          ? 'bg-surface border border-border shadow-xs'
+                          : 'hover:bg-surface/50 border border-transparent'
+                      }`}
+                      title={`${item.name}: ${item.value.toLocaleString()} vendors (${item.percentage})`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform duration-150 ${
+                            isHovered ? 'scale-125' : ''
+                          }`}
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <span className={`font-medium truncate ${isHovered ? 'text-primary font-semibold' : 'text-heading'}`}>
+                          {item.name}
+                        </span>
+                      </div>
+                      <div className="font-mono text-text-muted flex items-center gap-1.5 shrink-0 ml-2">
+                        <span className={`font-semibold ${isHovered ? 'text-primary' : 'text-heading'}`}>
+                          {item.value.toLocaleString()}
+                        </span>
+                        <span className="text-2xs text-text-muted">({item.percentage})</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-
-            {/* Custom Legend */}
-            <div className="sm:col-span-5 flex flex-col justify-center space-y-2.5 sm:space-y-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/50 pl-0 sm:pl-2">
-              {STATIC_APPROVAL_CHART_DATA.map((item) => (
-                <div key={item.name} className="flex items-center justify-between text-xs py-0.5">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="font-medium text-heading">{item.name}</span>
-                  </div>
-                  <div className="font-mono text-text-muted flex items-center gap-1.5">
-                    <span className="font-semibold text-heading">{item.value}</span>
-                    <span className="text-2xs text-text-muted">({item.percentage}%)</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          )}
         </Card>
 
-        {/* Chart B: Vendors by State Horizontal Bar Chart */}
+        {/* Chart B: Vendors by Category Horizontal Bar Chart (Option 2) */}
         <Card padding="md" className="bg-bg flex flex-col justify-between">
           <div className="border-b border-border pb-3 mb-3 sm:mb-4 flex items-center justify-between">
             <div className="min-w-0 pr-2">
-              <h2 className="text-sm font-semibold text-heading truncate">Vendors by State</h2>
-              <p className="text-xs text-text-muted truncate">Top 6 geographic hubs</p>
+              <h2 className="text-sm font-semibold text-heading truncate">Vendors by Category</h2>
+              <p className="text-xs text-text-muted truncate">Goods, Services & Others classification</p>
             </div>
-            <span className="text-xs text-text-muted font-medium shrink-0">Top States</span>
+            <span className="text-xs text-text-muted font-medium shrink-0">Category Breakdown</span>
           </div>
 
-          <div className="h-[210px] sm:h-[240px] w-full pt-1">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={STATIC_STATE_CHART_DATA}
-                layout="vertical"
-                margin={{ top: 5, right: 15, left: -5, bottom: 5 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={chartColors.gray200} horizontal={false} />
-                <XAxis
-                  type="number"
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fontSize: 10, fill: chartColors.gray500, fontFamily: 'var(--font-mono)' }}
-                  allowDecimals={false}
-                />
-                <YAxis
-                  dataKey="state"
-                  type="category"
-                  tickLine={false}
-                  axisLine={false}
-                  width={85}
-                  tick={{ fontSize: 11, fill: chartColors.heading, fontWeight: 500 }}
-                />
-                <RechartsTooltip content={<CustomBarTooltip />} />
-                <Bar
-                  dataKey="count"
-                  fill={chartColors.brand500}
-                  radius={[0, 6, 6, 0]}
-                  barSize={16}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {isLoading ? (
+            <div className="h-[210px] sm:h-[240px] w-full flex items-center justify-center">
+              <div className="animate-spin rounded-full h-8 w-8 border-2 border-primary border-t-transparent" />
+            </div>
+          ) : total === 0 ? (
+            <EmptyState
+              icon={IconBuilding2}
+              title="No categories found"
+              description="Category classification will show once vendors are registered."
+              className="py-10"
+            />
+          ) : (
+            <div className="h-[210px] sm:h-[240px] w-full pt-1">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={categoryChartData}
+                  layout="vertical"
+                  margin={{ top: 5, right: 20, left: 0, bottom: 5 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={chartColors.gray200} horizontal={false} />
+                  <XAxis
+                    type="number"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fontSize: 10, fill: chartColors.gray500, fontFamily: 'var(--font-mono)' }}
+                    allowDecimals={false}
+                  />
+                  <YAxis
+                    dataKey="category"
+                    type="category"
+                    tickLine={false}
+                    axisLine={false}
+                    width={90}
+                    tick={{ fontSize: 11, fill: chartColors.heading, fontWeight: 500 }}
+                  />
+                  <RechartsTooltip content={<CustomBarTooltip />} />
+                  <Bar
+                    dataKey="count"
+                    radius={[0, 6, 6, 0]}
+                    barSize={18}
+                  >
+                    {categoryChartData.map((entry, index) => (
+                      <Cell key={`bar-${index}`} fill={entry.color} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -490,7 +647,19 @@ export default function VendorDashboardPage() {
               </Badge>
             </div>
 
-            {pendingApprovals.length === 0 ? (
+            {isLoading ? (
+              <div className="divide-y divide-border -mx-3 sm:-mx-5">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="px-3 sm:px-5 py-3 animate-pulse flex items-center justify-between">
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-3.5 w-44 bg-surface rounded" />
+                      <div className="h-2.5 w-28 bg-surface rounded" />
+                    </div>
+                    <div className="h-6 w-8 bg-surface rounded" />
+                  </div>
+                ))}
+              </div>
+            ) : pendingApprovals.length === 0 ? (
               <div className="py-10 sm:py-12 text-center text-text-muted space-y-2">
                 <div className="w-10 h-10 rounded-full bg-success/10 text-success flex items-center justify-center mx-auto mb-2">
                   <IconSuccess size={20} />
@@ -500,54 +669,64 @@ export default function VendorDashboardPage() {
               </div>
             ) : (
               <div className="divide-y divide-border -mx-3 sm:-mx-5">
-                {pendingApprovals.map((vendor) => (
-                  <div
-                    key={vendor.id}
-                    className="px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-surface/50 transition-colors"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
-                        <Link
-                          to={`/vendors/${vendor.id}/effective-dates`}
-                          state={{ from: '/vendors/dashboard', backLabel: 'Vendor Dashboard', readOnly: true, isApprovalView: true }}
-                          className="text-xs sm:text-sm font-semibold text-heading hover:text-primary transition-colors truncate"
-                          title={vendor.vendorName}
-                        >
-                          {vendor.vendorName}
-                        </Link>
-                        <span className="font-mono text-2xs px-1.5 py-0.5 bg-surface border border-border text-text rounded font-medium shrink-0">
-                          {vendor.vendorCode}
-                        </span>
+                {pendingApprovals.map((vendor) => {
+                  const vendorId = vendor.vendorId ?? vendor.id;
+                  return (
+                    <div
+                      key={vendorId}
+                      className="px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-surface/50 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
+                          <Link
+                            to={`/vendors/${vendorId}/effective-dates`}
+                            state={{ from: '/vendors/dashboard', backLabel: 'Vendor Dashboard', readOnly: true, isApprovalView: true }}
+                            className="text-xs sm:text-sm font-semibold text-heading hover:text-primary transition-colors truncate"
+                            title={vendor.vendorName}
+                          >
+                            {vendor.vendorName}
+                          </Link>
+                          {vendor.vendorCode && (
+                            <span className="font-mono text-2xs px-1.5 py-0.5 bg-surface border border-border text-text rounded font-medium shrink-0">
+                              {vendor.vendorCode}
+                            </span>
+                          )}
+                          {vendor.vendorCategory && (
+                            <span className="text-3xs px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
+                              {vendor.vendorCategory}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-2xs text-text-muted flex items-center gap-1.5 font-mono flex-wrap">
+                          <IconCalendar size={11} className="shrink-0" />
+                          <span>Submitted: {formatDate(vendor.createdOn || vendor.effectiveDate || vendor.currentEffectiveDate)}</span>
+                          {vendor.city && (
+                            <>
+                              <span>•</span>
+                              <span className="truncate">{vendor.city}</span>
+                            </>
+                          )}
+                        </p>
                       </div>
-                      <p className="text-2xs text-text-muted flex items-center gap-1.5 font-mono flex-wrap">
-                        <IconCalendar size={11} className="shrink-0" />
-                        <span>Submitted: {formatDate(vendor.createdOn || vendor.effectiveDate)}</span>
-                        {vendor.city && (
-                          <>
-                            <span>•</span>
-                            <span className="truncate">{vendor.city}</span>
-                          </>
-                        )}
-                      </p>
-                    </div>
 
-                    {/* Action button (View vendor approval) */}
-                    <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                      <IconButton
-                        icon={IconView}
-                        size="sm"
-                        variant="ghost"
-                        title="View Vendor Approval"
-                        aria-label={`View ${vendor.vendorName}`}
-                        onClick={() =>
-                          navigate(`/vendors/${vendor.id}/effective-dates`, {
-                            state: { from: '/vendors/dashboard', backLabel: 'Vendor Dashboard', readOnly: true, isApprovalView: true },
-                          })
-                        }
-                      />
+                      {/* Action button (View vendor approval) */}
+                      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                        <IconButton
+                          icon={IconView}
+                          size="sm"
+                          variant="ghost"
+                          title="View Vendor Approval"
+                          aria-label={`View ${vendor.vendorName}`}
+                          onClick={() =>
+                            navigate(`/vendors/${vendorId}/effective-dates`, {
+                              state: { from: '/vendors/dashboard', backLabel: 'Vendor Dashboard', readOnly: true, isApprovalView: true },
+                            })
+                          }
+                        />
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -575,43 +754,71 @@ export default function VendorDashboardPage() {
               <span className="text-xs text-text-muted font-normal shrink-0">Latest Onboarding</span>
             </div>
 
-            <div className="divide-y divide-border -mx-3 sm:-mx-5">
-              {STATIC_RECENTLY_ADDED_VENDORS.map((vendor) => (
-                <div
-                  key={vendor.id}
-                  onClick={() =>
-                    navigate(`/vendors/${vendor.id}/effective-dates`, {
-                      state: { from: '/vendors/dashboard', backLabel: 'Vendor Dashboard', readOnly: true },
-                    })
-                  }
-                  className="px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-surface/60 transition-colors cursor-pointer group"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
-                      <span className="text-xs sm:text-sm font-semibold text-heading group-hover:text-primary transition-colors truncate">
-                        {vendor.vendorName}
-                      </span>
-                      <span className="font-mono text-2xs px-1.5 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded font-medium shrink-0">
-                        {vendor.vendorCode}
-                      </span>
+            {isLoading ? (
+              <div className="divide-y divide-border -mx-3 sm:-mx-5">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="px-3 sm:px-5 py-3 animate-pulse flex items-center justify-between">
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-3.5 w-44 bg-surface rounded" />
+                      <div className="h-2.5 w-28 bg-surface rounded" />
                     </div>
-                    <p className="text-2xs text-text-muted flex items-center gap-1.5 flex-wrap">
-                      <IconLocation size={11} className="shrink-0" />
-                      <span className="truncate">{vendor.city || 'Unknown Location'}</span>
-                      <span>•</span>
-                      <span className="font-mono text-text-muted">{formatDate(vendor.effectiveDate || vendor.createdOn)}</span>
-                    </p>
+                    <div className="h-5 w-14 bg-surface rounded" />
                   </div>
+                ))}
+              </div>
+            ) : recentVendors.length === 0 ? (
+              <EmptyState
+                icon={IconVendor}
+                title="No vendors found"
+                description="No vendors have been added to the directory yet."
+                className="py-10 sm:py-12"
+              />
+            ) : (
+              <div className="divide-y divide-border -mx-3 sm:-mx-5">
+                {recentVendors.map((vendor) => {
+                  const vendorId = vendor.vendorId ?? vendor.id;
+                  return (
+                    <div
+                      key={vendorId}
+                      onClick={() =>
+                        navigate(`/vendors/${vendorId}/effective-dates`, {
+                          state: { from: '/vendors/dashboard', backLabel: 'Vendor Dashboard', readOnly: true },
+                        })
+                      }
+                      className="px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-surface/60 transition-colors cursor-pointer group"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
+                          <span className="text-xs sm:text-sm font-semibold text-heading group-hover:text-primary transition-colors truncate">
+                            {vendor.vendorName}
+                          </span>
+                          {vendor.vendorCode && (
+                            <span className="font-mono text-2xs px-1.5 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded font-medium shrink-0">
+                              {vendor.vendorCode}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-2xs text-text-muted flex items-center gap-1.5 flex-wrap">
+                          <IconLocation size={11} className="shrink-0" />
+                          <span className="truncate">{vendor.city || 'Unknown Location'}</span>
+                          <span>•</span>
+                          <span className="font-mono text-text-muted">
+                            {formatDate(vendor.createdOn || vendor.effectiveDate || vendor.currentEffectiveDate)}
+                          </span>
+                        </p>
+                      </div>
 
-                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                    <Badge variant={vendor.isActive ? 'active' : 'inactive'} className="text-2xs sm:text-xs">
-                      {vendor.isActive ? 'Active' : 'Inactive'}
-                    </Badge>
-                    <IconChevronRight size={14} className="text-text-muted group-hover:text-primary group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </div>
-              ))}
-            </div>
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <Badge variant={vendor.isActive ? 'active' : 'inactive'} className="text-2xs sm:text-xs">
+                          {vendor.isActive ? 'Active' : 'Inactive'}
+                        </Badge>
+                        <IconChevronRight size={14} className="text-text-muted group-hover:text-primary group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Bottom link */}
@@ -626,54 +833,6 @@ export default function VendorDashboardPage() {
           </div>
         </Card>
       </div>
-
-      {/* ── Rejection Comments Modal ── */}
-      {rejectingVendor && (
-        <Modal
-          isOpen={Boolean(rejectingVendor)}
-          onClose={() => setRejectingVendor(null)}
-          title="Reject Vendor Application"
-          size="md"
-        >
-          <div className="space-y-4">
-            <div className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-xs text-danger flex items-start gap-2.5">
-              <IconError size={16} className="shrink-0 mt-0.5" />
-              <div>
-                You are marking <strong className="font-semibold">{rejectingVendor.vendorName}</strong> ({rejectingVendor.vendorCode}) as <strong>Rejected</strong>.
-              </div>
-            </div>
-
-            <Textarea
-              id="rejectionComments"
-              label="Rejection Reason / QA Audit Comments"
-              required
-              rows={3}
-              value={rejectComments}
-              onChange={(e) => setRejectComments(e.target.value)}
-              placeholder="Specify reasons for rejection (e.g., GST registration mismatch, surface tolerance failed quality inspection)..."
-            />
-
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2 border-t border-border">
-              <CancelButton
-                size="sm"
-                className="w-full sm:w-auto"
-                onClick={() => setRejectingVendor(null)}
-                disabled={actionLoading}
-              />
-              <Button
-                type="button"
-                variant="danger"
-                size="sm"
-                className="w-full sm:w-auto"
-                loading={actionLoading}
-                onClick={handleConfirmReject}
-              >
-                Confirm Rejection
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }
