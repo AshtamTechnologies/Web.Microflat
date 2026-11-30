@@ -14,6 +14,7 @@ import {
   Td,
   IconButton,
   DocumentUploader,
+  ConfirmModal,
 } from '../../../components/ui';
 import {
   IconAttachment,
@@ -22,6 +23,7 @@ import {
   IconClose,
   IconFileText,
   IconTrash,
+  IconDelete,
 } from '../../../constants/icons';
 import useColumnResize from '../../../hooks/useColumnResize';
 
@@ -48,6 +50,7 @@ export default function QuotationDocumentsSection({
   stagedDocuments = [],
   onAddDocument,
   onRemoveDocument,
+  onRemoveExistingDocument,
   revisionNo = 0,
   isRevisionMode = false,
   existingDocuments = [],
@@ -55,6 +58,21 @@ export default function QuotationDocumentsSection({
   const [fileData, setFileData] = useState(null);
   const [remarks, setRemarks] = useState('');
   const [fileError, setFileError] = useState('');
+  const [documentToDelete, setDocumentToDelete] = useState(null); // { type: 'existing' | 'staged', doc, id, name }
+
+  const handlePromptDelete = (target) => {
+    setDocumentToDelete(target);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!documentToDelete) return;
+    if (documentToDelete.type === 'existing') {
+      onRemoveExistingDocument?.(documentToDelete.id);
+    } else {
+      onRemoveDocument?.(documentToDelete.id);
+    }
+    setDocumentToDelete(null);
+  };
 
   const { colWidths, resizingCol, handleStartResize } = useColumnResize(
     INITIAL_COL_WIDTHS,
@@ -247,11 +265,15 @@ export default function QuotationDocumentsSection({
                         </Td>
                         <Td className="px-3 sm:px-3 text-center">
                           <IconButton
-                            icon={IconTrash}
+                            icon={IconDelete}
                             variant="danger"
                             size="sm"
                             title="Remove queued attachment"
-                            onClick={() => onRemoveDocument(doc.id)}
+                            onClick={() => handlePromptDelete({
+                              type: 'staged',
+                              id: doc.id,
+                              name: doc.fileName,
+                            })}
                           />
                         </Td>
                       </tr>
@@ -277,13 +299,13 @@ export default function QuotationDocumentsSection({
                 <span className="text-2xs font-bold text-text-muted uppercase tracking-wider">
                   Previously Uploaded ({existingDocuments.length})
                 </span>
-                <span className="text-3xs text-text-muted">Carried forward</span>
+                <span className="text-3xs text-text-muted">Deleted files will be removed on Save</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-32 overflow-y-auto pr-1 scrollbar-thin">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1 scrollbar-thin">
                 {existingDocuments.map((doc) => (
                   <div
                     key={doc.id}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-border bg-surface/30 text-xs"
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-border bg-surface/30 text-xs hover:bg-surface/50 transition-colors"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <IconFileText size={13} className="text-primary shrink-0" />
@@ -296,7 +318,22 @@ export default function QuotationDocumentsSection({
                         </div>
                       </div>
                     </div>
-                    <span className="font-mono text-3xs text-text-muted shrink-0">{doc.fileSize}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="font-mono text-3xs text-text-muted mr-1">{doc.fileSize}</span>
+                      <IconButton
+                        icon={IconDelete}
+                        variant="ghost"
+                        size="xs"
+                        title="Delete document"
+                        aria-label="Delete document"
+                        onClick={() => handlePromptDelete({
+                          type: 'existing',
+                          id: doc.id,
+                          name: doc.fileName,
+                        })}
+                        className="hover:text-danger hover:bg-danger/10 text-danger"
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -304,6 +341,21 @@ export default function QuotationDocumentsSection({
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(documentToDelete)}
+        onClose={() => setDocumentToDelete(null)}
+        onConfirm={handleConfirmDelete}
+        title="Remove Document Attachment?"
+        message={
+          documentToDelete?.type === 'existing'
+            ? `Are you sure you want to remove "${documentToDelete?.name}"? The document will be permanently deleted from the server when you save the quotation.`
+            : `Are you sure you want to remove "${documentToDelete?.name}" from the upload queue?`
+        }
+        confirmText="Remove"
+        cancelText="Cancel"
+        variant="danger"
+      />
     </CollapsibleCard>
   );
 }

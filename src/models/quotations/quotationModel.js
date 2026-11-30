@@ -118,17 +118,18 @@ export function quotationNegotiationFromApi(dto = {}) {
  */
 export function quotationDocumentFromApi(dto = {}) {
   if (!dto) return null;
+  const rawDate = dto.createdOn || dto.createdAt || dto.uploadedAt || dto.uploadedOn || dto.date;
   return {
     id: dto.id,
     fileName: dto.fileName || 'Quotation_Doc.pdf',
     documentTypeId: dto.documentTypeId,
-    documentTypeName: dto.documentTypeName || dto.typeName || 'Quotation',
-    documentType: dto.documentTypeName || dto.typeName || 'Quotation',
+    documentTypeName: dto.documentTypeName || dto.typeName || 'Signed Quotation',
+    documentType: dto.documentTypeName || dto.typeName || 'Signed Quotation',
     revisionNo: dto.revisionNo ?? 0,
-    linkedStage: dto.linkedStage || 'Quotation',
-    fileSize: dto.fileSize || '250 KB',
+    linkedStage: dto.linkedStage || '—',
+    fileSize: dto.fileSize || (dto.fileSizeBytes ? `${Math.round(dto.fileSizeBytes / 1024)} KB` : '250 KB'),
     downloadUrl: dto.downloadUrl || `/api/quotation-documents/${dto.id}/download`,
-    uploadedAt: dto.createdOn ? String(dto.createdOn).slice(0, 10) : '',
+    uploadedAt: rawDate ? String(rawDate).slice(0, 10) : '',
     remarks: dto.remarks || '',
   };
 }
@@ -403,9 +404,11 @@ export function quotationDetailFromApi(dto = {}) {
     contactEmail,
     contactPhone,
     paymentTermId: dto.paymentTermId || latestRev.paymentTermId || null,
-    paymentTerms: dto.paymentTerms || latestRev.paymentTerms || '',
+    paymentTermName: dto.paymentTermName || latestRev.paymentTermName || null,
+    paymentTerms: dto.paymentTerms || latestRev.paymentTerms || latestRev.paymentTermName || dto.paymentTermName || '',
     deliveryTermId: dto.deliveryTermId || latestRev.deliveryTermId || null,
-    deliveryTerms: dto.deliveryTerms || latestRev.deliveryTerms || '',
+    deliveryTermName: dto.deliveryTermName || latestRev.deliveryTermName || null,
+    deliveryTerms: dto.deliveryTerms || latestRev.deliveryTerms || latestRev.deliveryTermName || dto.deliveryTermName || '',
     currency: dto.currencyCode || latestRev.currencyCode || 'INR',
     currencyId: dto.currencyId || latestRev.currencyId,
     validUntil: dto.validUntil ? String(dto.validUntil).slice(0, 10) : (latestRev.validUntil ? String(latestRev.validUntil).slice(0, 10) : ''),

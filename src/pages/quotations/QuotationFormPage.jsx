@@ -45,7 +45,7 @@ import {
   Checkbox,
   Modal,
 } from '../../components/ui';
-import { productService, clientService, inquiryService } from '../../services';
+import { productService, clientService, inquiryService, quotationService } from '../../services';
 import { useQuotationsContext } from '../../context/QuotationsContext';
 import { useInquiriesContext } from '../../context/InquiriesContext';
 import { useClientsContext } from '../../context/ClientsContext';
@@ -189,6 +189,7 @@ export default function QuotationFormPage() {
 
   // Staged Document Attachments & Expandable Product Descriptions
   const [stagedDocuments, setStagedDocuments] = useState([]);
+  const [pendingDeleteDocumentIds, setPendingDeleteDocumentIds] = useState([]);
   const [expandedDescIds, setExpandedDescIds] = useState(() => new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -745,6 +746,42 @@ export default function QuotationFormPage() {
         }).catch((e) => console.warn('Could not load client details for revision:', e));
       }
 
+      const resolvedPaymentTermId =
+        targetQuotation.paymentTermId ||
+        latestRev?.paymentTermId ||
+        null;
+
+      const rawPaymentTerms =
+        targetQuotation.paymentTerms ||
+        targetQuotation.paymentTermName ||
+        latestRev?.paymentTerms ||
+        latestRev?.paymentTermName ||
+        (resolvedPaymentTermId ? String(resolvedPaymentTermId) : '');
+
+      const initialPaymentTerms = (
+        Array.isArray(rawPaymentTerms)
+          ? rawPaymentTerms
+          : rawPaymentTerms ? [rawPaymentTerms] : []
+      ).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t));
+
+      const resolvedDeliveryTermId =
+        targetQuotation.deliveryTermId ||
+        latestRev?.deliveryTermId ||
+        null;
+
+      const rawDeliveryTerms =
+        targetQuotation.deliveryTerms ||
+        targetQuotation.deliveryTermName ||
+        latestRev?.deliveryTerms ||
+        latestRev?.deliveryTermName ||
+        (resolvedDeliveryTermId ? String(resolvedDeliveryTermId) : '');
+
+      const initialDeliveryTerms = (
+        Array.isArray(rawDeliveryTerms)
+          ? rawDeliveryTerms
+          : rawDeliveryTerms ? [rawDeliveryTerms] : []
+      ).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t));
+
       setFormData({
         quotationNo: targetQuotation.quotationNo,
         inquiryNo: targetQuotation.inquiryNo,
@@ -767,14 +804,10 @@ export default function QuotationFormPage() {
         currency: targetQuotation.currency || 'INR',
         currencyId: targetQuotation.currencyId || 2,
         validUntil: targetQuotation.validUntil || '',
-        paymentTermId: targetQuotation.paymentTermId || latestRev?.paymentTermId || null,
-        deliveryTermId: targetQuotation.deliveryTermId || latestRev?.deliveryTermId || null,
-        paymentTerms: (Array.isArray(targetQuotation.paymentTerms)
-          ? targetQuotation.paymentTerms
-          : (targetQuotation.paymentTerms ? [targetQuotation.paymentTerms] : [])).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t)),
-        deliveryTerms: (Array.isArray(targetQuotation.deliveryTerms)
-          ? targetQuotation.deliveryTerms
-          : (targetQuotation.deliveryTerms ? [targetQuotation.deliveryTerms] : [])).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t)),
+        paymentTermId: resolvedPaymentTermId,
+        deliveryTermId: resolvedDeliveryTermId,
+        paymentTerms: initialPaymentTerms,
+        deliveryTerms: initialDeliveryTerms,
         termsAndConditions: targetQuotation.termsAndConditions || '',
         taxTreatment: targetQuotation.taxTreatment || 'INTRA_STATE',
         selectedTaxIds: (targetQuotation.taxes || latestRev?.taxes || [])
@@ -1992,6 +2025,42 @@ export default function QuotationFormPage() {
           })),
         });
 
+        if (pendingDeleteDocumentIds.length > 0) {
+          try {
+            await Promise.all(
+              pendingDeleteDocumentIds.map((docId) => quotationService.deleteQuotationDocument(docId))
+            );
+            setPendingDeleteDocumentIds([]);
+          } catch (delErr) {
+            console.error('Failed to delete some quotation documents:', delErr);
+            toast.error(delErr?.message || 'Some documents could not be deleted from the server.');
+          }
+        }
+
+        // Upload any newly staged attachments
+        if (stagedDocuments.length > 0) {
+          const targetRevId =
+            targetQuotation.latestRevisionId ||
+            targetQuotation.latestRevision?.id ||
+            targetQuotation.revisions?.[targetQuotation.revisions.length - 1]?.id ||
+            targetQuotation.id;
+
+          for (const doc of stagedDocuments) {
+            if (doc.file) {
+              try {
+                const docFormData = new FormData();
+                if (doc.documentTypeId) docFormData.append('documentTypeId', String(Number(doc.documentTypeId)));
+                docFormData.append('file', doc.file);
+                if (doc.remarks) docFormData.append('remarks', doc.remarks);
+                await quotationService.uploadQuotationDocument(targetRevId, docFormData);
+              } catch (uploadErr) {
+                console.error('Failed to upload quotation document:', uploadErr);
+              }
+            }
+          }
+          setStagedDocuments([]);
+        }
+
         if (statusToSet === 'Sent') {
           try {
             await updateQuotationStatus(targetQuotation.id, 'Sent');
@@ -2025,6 +2094,25 @@ export default function QuotationFormPage() {
           } catch (inqErr) {
             console.warn('Could not auto-advance inquiry status to Quotation:', inqErr);
           }
+        }
+
+        // Upload any staged attachments for initial revision
+        if (stagedDocuments.length > 0 && newQuote) {
+          const targetRevId = newQuote.latestRevisionId || newQuote.latestRevision?.id || newQuote.revisions?.[0]?.id || newQuote.id;
+          for (const doc of stagedDocuments) {
+            if (doc.file) {
+              try {
+                const docFormData = new FormData();
+                if (doc.documentTypeId) docFormData.append('documentTypeId', String(Number(doc.documentTypeId)));
+                docFormData.append('file', doc.file);
+                if (doc.remarks) docFormData.append('remarks', doc.remarks);
+                await quotationService.uploadQuotationDocument(targetRevId, docFormData);
+              } catch (upErr) {
+                console.error('Failed to upload quotation document:', upErr);
+              }
+            }
+          }
+          setStagedDocuments([]);
         }
 
         if (statusToSet === 'Sent' && targetId) {
@@ -2776,9 +2864,14 @@ export default function QuotationFormPage() {
         onRemoveDocument={(docId) =>
           setStagedDocuments((prev) => prev.filter((d) => d.id !== docId))
         }
+        onRemoveExistingDocument={(docId) =>
+          setPendingDeleteDocumentIds((prev) => [...prev, docId])
+        }
         revisionNo={formData.revisionNo}
         isRevisionMode={isRevisionMode}
-        existingDocuments={targetQuotation?.documents || []}
+        existingDocuments={(targetQuotation?.documents || []).filter(
+          (doc) => !pendingDeleteDocumentIds.includes(doc.id)
+        )}
       />
 
       {/* ── SECTION 4 / 5: COMMERCIAL TERMS & CONDITIONS ── */}
@@ -2792,7 +2885,11 @@ export default function QuotationFormPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Dynamic Multi-Select Payment Terms */}
             <PaymentTermsSelect
-              value={formData.paymentTerms}
+              value={
+                formData.paymentTerms && formData.paymentTerms.length > 0
+                  ? formData.paymentTerms
+                  : (formData.paymentTermId ? [formData.paymentTermId] : [])
+              }
               name="paymentTerms"
               maxDisplayTags={10}
               onChange={(e) => {
@@ -2813,7 +2910,11 @@ export default function QuotationFormPage() {
 
             {/* Dynamic Multi-Select Delivery Terms */}
             <DeliveryTermsSelect
-              value={formData.deliveryTerms}
+              value={
+                formData.deliveryTerms && formData.deliveryTerms.length > 0
+                  ? formData.deliveryTerms
+                  : (formData.deliveryTermId ? [formData.deliveryTermId] : [])
+              }
               name="deliveryTerms"
               maxDisplayTags={10}
               onChange={(e) => {

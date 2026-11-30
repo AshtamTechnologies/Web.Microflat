@@ -6,6 +6,12 @@
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import {
+  useReactTable,
+  getCoreRowModel,
+  getPaginationRowModel,
+  createColumnHelper,
+} from '@tanstack/react-table';
 import toast from 'react-hot-toast';
 import { triggerPdfDownload } from '../../utils/fileHelpers';
 import {
@@ -40,6 +46,7 @@ import {
   SearchableSelect,
   ConfirmModal,
   FormattedHtmlBlock,
+  DataTable,
 } from '../../components/ui';
 import { useQuotationsContext } from '../../context/QuotationsContext';
 import { clientService, quotationService } from '../../services';
@@ -54,6 +61,10 @@ import EditNegotiationModal from './components/EditNegotiationModal';
 import UploadDocumentModal from './components/UploadDocumentModal';
 import SendQuotationMailModal from './components/SendQuotationMailModal';
 import useColumnResize from '../../hooks/useColumnResize';
+
+const documentColumnHelper = createColumnHelper();
+const revisionColumnHelper = createColumnHelper();
+const mailLogColumnHelper = createColumnHelper();
 
 export default function QuotationViewPage() {
   const { id } = useParams();
@@ -148,6 +159,352 @@ export default function QuotationViewPage() {
     quotation?.client?.clientId ||
     quotation?.inquiry?.clientId ||
     null;
+
+  // Calculate latest revision number based on the maximum revisionNo in revisions
+  const latestRevisionNo = useMemo(() => {
+    const revs = quotation?.revisions || [];
+    if (revs.length === 0) return quotation?.currentRevision ?? 0;
+    return Math.max(...revs.map((r) => Number(r.revisionNo ?? 0)));
+  }, [quotation?.revisions, quotation?.currentRevision]);
+
+  // Active Revision to view (defaults to latest)
+  const [selectedRevNo, setSelectedRevNo] = useState(() => {
+    return quotation?.currentRevision !== undefined
+      ? quotation.currentRevision
+      : 0;
+  });
+
+  const [downloadingDocId, setDownloadingDocId] = useState(null);
+
+  const handleDownloadDocument = async (doc) => {
+    if (!doc?.id) return;
+    setDownloadingDocId(doc.id);
+    try {
+      await quotationService.downloadQuotationDocument(doc.id, doc.fileName || 'quotation-document.pdf');
+      toast.success(`Downloaded ${doc.fileName || 'document'}`);
+    } catch (err) {
+      console.error('Failed to download document:', err);
+      toast.error(err?.message || 'Failed to download document');
+    } finally {
+      setDownloadingDocId(null);
+    }
+  };
+
+  // TanStack Table columns definition for Documents tab with column resizing
+  const documentColumns = useMemo(() => {
+    return [
+      documentColumnHelper.accessor('fileName', {
+        header: 'FILE NAME',
+        size: 260,
+        minSize: 180,
+        cell: (info) => {
+          const doc = info.row.original;
+          return (
+            <div className="flex items-center gap-2 min-w-0">
+              <IconFileText size={16} className="text-primary shrink-0" />
+              <span className="font-semibold text-xs text-primary truncate hover:underline cursor-pointer" title={doc.fileName}>
+                {doc.fileName}
+              </span>
+            </div>
+          );
+        },
+      }),
+      documentColumnHelper.accessor('documentType', {
+        header: 'DOCUMENT TYPE',
+        size: 160,
+        minSize: 120,
+        cell: (info) => (
+          <Badge variant="neutral" size="sm">
+            {info.getValue() || 'Document'}
+          </Badge>
+        ),
+      }),
+      documentColumnHelper.accessor('revisionNo', {
+        header: 'REVISION',
+        size: 100,
+        minSize: 80,
+        cell: (info) => (
+          <span className="font-mono text-xs">Rev {info.getValue() ?? 0}</span>
+        ),
+      }),
+      documentColumnHelper.accessor('linkedStage', {
+        header: 'LINKED STAGE',
+        size: 140,
+        minSize: 100,
+        cell: (info) => (
+          <span className="text-xs text-text-muted">{info.getValue() || '—'}</span>
+        ),
+      }),
+      documentColumnHelper.accessor('uploadedAt', {
+        header: 'UPLOADED',
+        size: 140,
+        minSize: 110,
+        cell: (info) => (
+          <span className="font-mono text-xs text-text-muted">
+            {info.getValue() ? formatDate(info.getValue()) : '—'}
+          </span>
+        ),
+      }),
+      documentColumnHelper.accessor('fileSize', {
+        header: 'SIZE',
+        size: 100,
+        minSize: 80,
+        cell: (info) => (
+          <span className="font-mono text-2xs text-text-muted">{info.getValue() || '—'}</span>
+        ),
+      }),
+      documentColumnHelper.display({
+        id: 'actions',
+        header: 'ACTION',
+        size: 70,
+        minSize: 60,
+        cell: (info) => {
+          const doc = info.row.original;
+          const isDownloading = downloadingDocId === doc.id;
+          return (
+            <div className="flex items-center justify-end">
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => handleDownloadDocument(doc)}
+                disabled={isDownloading}
+                title="Download document"
+                aria-label="Download document"
+                className="h-7 w-7 p-0 text-primary hover:text-primary-dark hover:bg-primary/10 rounded-md flex items-center justify-center"
+              >
+                <IconDownload size={15} className={isDownloading ? 'animate-spin text-primary' : ''} />
+              </Button>
+            </div>
+          );
+        },
+      }),
+    ];
+  }, [downloadingDocId]);
+
+  const documentsData = useMemo(() => quotation?.documents || [], [quotation?.documents]);
+
+  const documentsTable = useReactTable({
+    data: documentsData,
+    columns: documentColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: {
+      pagination: {
+        pageSize: 10,
+      },
+    },
+    enableColumnResizing: true,
+    columnResizeMode: 'onChange',
+  });
+
+  // TanStack Table columns definition for Revisions tab with column resizing
+  const revisionColumns = useMemo(() => {
+    return [
+      revisionColumnHelper.accessor('revisionNo', {
+        header: 'REVISION',
+        size: 180,
+        minSize: 130,
+        cell: (info) => {
+          const rev = info.row.original;
+          return (
+            <div className="font-mono text-xs font-bold text-heading flex items-center gap-1.5 flex-wrap">
+              <span>Rev {rev.revisionNo}</span>
+              {rev.revisionNo === latestRevisionNo && (
+                <Badge variant="role" size="sm">
+                  Latest
+                </Badge>
+              )}
+              {(quotation?.poReceived || quotation?.status === 'Confirmed') && rev.revisionNo === latestRevisionNo && (
+                <Badge variant="success" size="sm" className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                  PO Confirmed
+                </Badge>
+              )}
+              {(quotation?.poReceived || quotation?.status === 'Confirmed') && rev.revisionNo < latestRevisionNo && (
+                <Badge variant="neutral" size="sm" className="opacity-70">
+                  Superseded
+                </Badge>
+              )}
+            </div>
+          );
+        },
+      }),
+      revisionColumnHelper.accessor('revisionDate', {
+        header: 'DATE',
+        size: 140,
+        minSize: 110,
+        cell: (info) => (
+          <span className="font-mono text-xs text-text-muted">
+            {info.getValue() ? formatDate(info.getValue()) : '—'}
+          </span>
+        ),
+      }),
+      revisionColumnHelper.accessor('revisionReason', {
+        header: 'CHANGE REASON',
+        size: 260,
+        minSize: 160,
+        cell: (info) => (
+          <span className="text-xs text-heading truncate block" title={info.getValue() || '—'}>
+            {info.getValue() || '—'}
+          </span>
+        ),
+      }),
+      revisionColumnHelper.accessor('status', {
+        header: 'STATUS',
+        size: 140,
+        minSize: 110,
+        cell: (info) => {
+          const st = info.getValue();
+          return (
+            <Badge
+              variant={
+                st === 'Sent' ? 'info' :
+                  st === 'Confirmed' ? 'success' :
+                    st === 'In Negotiation' ? 'warning' :
+                      st === 'PO Received' ? 'success' :
+                        'neutral'
+              }
+              size="sm"
+            >
+              {st || 'Draft'}
+            </Badge>
+          );
+        },
+      }),
+      revisionColumnHelper.accessor('grandTotal', {
+        header: 'TOTAL',
+        size: 150,
+        minSize: 110,
+        cell: (info) => (
+          <span className="font-mono font-bold text-xs text-heading text-right block">
+            {formatCurrency(info.getValue(), quotation?.currency)}
+          </span>
+        ),
+      }),
+      revisionColumnHelper.display({
+        id: 'actions',
+        header: 'ACTION',
+        size: 90,
+        minSize: 70,
+        cell: (info) => {
+          const rev = info.row.original;
+          return (
+            <div className="flex items-center justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSelectedRevNo(rev.revisionNo);
+                  setActiveTab('overview');
+                }}
+              >
+                View
+              </Button>
+            </div>
+          );
+        },
+      }),
+    ];
+  }, [latestRevisionNo, quotation?.poReceived, quotation?.status, quotation?.currency]);
+
+  const revisionsData = useMemo(() => {
+    return [...(quotation?.revisions || [])].reverse();
+  }, [quotation?.revisions]);
+
+  const revisionsTable = useReactTable({
+    data: revisionsData,
+    columns: revisionColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: {
+      pagination: {
+        pageSize: 10,
+      },
+    },
+    enableColumnResizing: true,
+    columnResizeMode: 'onChange',
+  });
+
+  // TanStack Table columns definition for Mail Log tab with column resizing
+  const mailLogColumns = useMemo(() => {
+    return [
+      mailLogColumnHelper.accessor('sentAt', {
+        header: 'SENT ON',
+        size: 160,
+        minSize: 120,
+        cell: (info) => (
+          <span className="font-mono text-xs text-text-muted">
+            {info.getValue() || '—'}
+          </span>
+        ),
+      }),
+      mailLogColumnHelper.accessor('to', {
+        header: 'TO',
+        size: 200,
+        minSize: 140,
+        cell: (info) => (
+          <span className="text-xs font-medium text-heading truncate block" title={info.getValue()}>
+            {info.getValue() || '—'}
+          </span>
+        ),
+      }),
+      mailLogColumnHelper.accessor('subject', {
+        header: 'SUBJECT',
+        size: 280,
+        minSize: 180,
+        cell: (info) => (
+          <span className="text-xs text-heading truncate block" title={info.getValue()}>
+            {info.getValue() || '—'}
+          </span>
+        ),
+      }),
+      mailLogColumnHelper.accessor('revisionNo', {
+        header: 'REVISION',
+        size: 110,
+        minSize: 80,
+        cell: (info) => (
+          <span className="font-mono text-xs text-center block">Rev {info.getValue() ?? 0}</span>
+        ),
+      }),
+      mailLogColumnHelper.accessor('result', {
+        header: 'RESULT',
+        size: 130,
+        minSize: 100,
+        cell: (info) => {
+          const log = info.row.original;
+          const isSuccess = log.result === 'Success';
+          return (
+            <div className="flex flex-col items-center">
+              <Badge variant={isSuccess ? 'success' : 'danger'} size="sm">
+                {log.result || 'Unknown'}
+              </Badge>
+              {log.error && (
+                <span className="text-3xs text-danger mt-0.5 truncate max-w-[120px]" title={log.error}>
+                  {log.error}
+                </span>
+              )}
+            </div>
+          );
+        },
+      }),
+    ];
+  }, []);
+
+  const mailLogsData = useMemo(() => quotation?.mailLogs || [], [quotation?.mailLogs]);
+
+  const mailLogsTable = useReactTable({
+    data: mailLogsData,
+    columns: mailLogColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: {
+      pagination: {
+        pageSize: 10,
+      },
+    },
+    enableColumnResizing: true,
+    columnResizeMode: 'onChange',
+  });
 
   useEffect(() => {
     if (!resolvedClientId) return;
@@ -300,24 +657,11 @@ export default function QuotationViewPage() {
   const [isDeleteNegModalOpen, setIsDeleteNegModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isMailModalOpen, setIsMailModalOpen] = useState(false);
+  const [isConfirmApprovalOpen, setIsConfirmApprovalOpen] = useState(false);
 
   // Active Tab: 'overview' | 'revisions' | 'negotiation' | 'documents' | 'mail'
   const [activeTab, setActiveTab] = useState('overview');
   const [expandedDescIds, setExpandedDescIds] = useState(() => new Set());
-
-  // Calculate latest revision number based on the maximum revisionNo in revisions
-  const latestRevisionNo = useMemo(() => {
-    const revs = quotation?.revisions || [];
-    if (revs.length === 0) return quotation?.currentRevision ?? 0;
-    return Math.max(...revs.map((r) => Number(r.revisionNo ?? 0)));
-  }, [quotation?.revisions, quotation?.currentRevision]);
-
-  // Active Revision to view (defaults to latest)
-  const [selectedRevNo, setSelectedRevNo] = useState(() => {
-    return quotation?.currentRevision !== undefined
-      ? quotation.currentRevision
-      : 0;
-  });
 
   // Historical revisions cache and loading state (F7: Fetch full lines from /api/quotation-revisions/{id})
   const [historicalRevisions, setHistoricalRevisions] = useState({});
@@ -775,7 +1119,7 @@ export default function QuotationViewPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={handleApprove}
+                    onClick={() => setIsConfirmApprovalOpen(true)}
                     disabled={isSubmittingApproval}
                     className="flex items-center gap-1.5"
                   >
@@ -792,7 +1136,7 @@ export default function QuotationViewPage() {
                     type="button"
                     variant="primary"
                     size="sm"
-                    onClick={handleApprove}
+                    onClick={() => setIsConfirmApprovalOpen(true)}
                     disabled={isSubmittingApproval}
                     className="flex items-center gap-1.5"
                   >
@@ -1437,80 +1781,15 @@ export default function QuotationViewPage() {
 
       {/* ── TAB 2: REVISIONS ── */}
       {activeTab === 'revisions' && (
-        <Card title="Revision History" subtitle="Audit trail of quotation modifications" bodyClassName="p-0">
-          <div className="overflow-x-auto">
-            <TableContainer>
-              <thead>
-                <tr>
-                  <Th className="w-32">REVISION</Th>
-                  <Th className="w-36">DATE</Th>
-                  <Th>CHANGE REASON</Th>
-                  <Th className="w-28 text-center">STATUS</Th>
-                  <Th className="w-36 text-right">TOTAL</Th>
-                  <Th className="w-24 text-right">ACTION</Th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {[...(quotation.revisions || [])].reverse().map((rev) => (
-                  <tr key={rev.revisionNo} className="hover:bg-surface/50 transition-colors">
-                    <Td className="font-mono text-xs font-bold text-heading">
-                      Rev {rev.revisionNo}{' '}
-                      {rev.revisionNo === latestRevisionNo && (
-                        <Badge variant="role" size="sm" className="ml-1">
-                          Latest
-                        </Badge>
-                      )}
-                      {(quotation.poReceived || quotation.status === 'Confirmed') && rev.revisionNo === latestRevisionNo && (
-                        <Badge variant="success" size="sm" className="ml-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-                          PO Confirmed
-                        </Badge>
-                      )}
-                      {(quotation.poReceived || quotation.status === 'Confirmed') && rev.revisionNo < latestRevisionNo && (
-                        <Badge variant="neutral" size="sm" className="ml-1 opacity-70">
-                          Superseded
-                        </Badge>
-                      )}
-                    </Td>
-                    <Td className="font-mono text-xs text-text-muted">
-                      {formatDate(rev.revisionDate)}
-                    </Td>
-                    <Td className="text-xs text-heading">
-                      {rev.revisionReason || '—'}
-                    </Td>
-                    <Td className="text-center">
-                      <Badge
-                        variant={
-                          rev.status === 'Sent' ? 'info' :
-                            rev.status === 'Confirmed' ? 'success' :
-                              rev.status === 'In Negotiation' ? 'warning' :
-                                rev.status === 'PO Received' ? 'success' :
-                                  'neutral'
-                        }
-                        size="sm"
-                      >
-                        {rev.status}
-                      </Badge>
-                    </Td>
-                    <Td className="text-right font-mono font-bold text-xs text-heading">
-                      {formatCurrency(rev.grandTotal, quotation.currency)}
-                    </Td>
-                    <Td className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedRevNo(rev.revisionNo);
-                          setActiveTab('overview');
-                        }}
-                      >
-                        View
-                      </Button>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableContainer>
-          </div>
+        <Card title="Revision History" subtitle="Audit trail of quotation modifications" padding="none">
+          <DataTable
+            table={revisionsTable}
+            columns={revisionColumns}
+            showPagination={(quotation?.revisions?.length || 0) > 10}
+            entityName="revisions"
+            emptyTitle="No revision history"
+            emptyDescription="Quotation revisions and modification history will appear here."
+          />
         </Card>
       )}
 
@@ -1658,48 +1937,15 @@ export default function QuotationViewPage() {
             </Button>
           </div>
 
-          <Card bodyClassName="p-0">
-            <div className="overflow-x-auto">
-              <TableContainer>
-                <thead>
-                  <tr>
-                    <Th>FILE NAME</Th>
-                    <Th className="w-36">TYPE</Th>
-                    <Th className="w-24 text-center">REVISION</Th>
-                    <Th className="w-32">LINKED STAGE</Th>
-                    <Th className="w-32">UPLOADED</Th>
-                    <Th className="w-24 text-right">SIZE</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {(quotation.documents || []).length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-8 text-center text-text-muted text-xs">
-                        No documents uploaded for this quotation yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    quotation.documents.map((doc) => (
-                      <tr key={doc.id} className="hover:bg-surface/50 transition-colors">
-                        <Td className="text-xs font-semibold text-primary flex items-center gap-2">
-                          <IconFileText size={16} className="text-text-muted" />
-                          <span className="hover:underline cursor-pointer">{doc.fileName}</span>
-                        </Td>
-                        <Td className="text-xs text-heading">{doc.documentType}</Td>
-                        <Td className="text-center font-mono text-xs">Rev {doc.revisionNo}</Td>
-                        <Td className="text-xs text-text-muted">{doc.linkedStage || '—'}</Td>
-                        <Td className="font-mono text-xs text-text-muted">
-                          {formatDate(doc.uploadedAt)}
-                        </Td>
-                        <Td className="text-right font-mono text-2xs text-text-muted">
-                          {doc.fileSize}
-                        </Td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </TableContainer>
-            </div>
+          <Card padding="none">
+            <DataTable
+              table={documentsTable}
+              columns={documentColumns}
+              showPagination={(quotation?.documents?.length || 0) > 10}
+              entityName="documents"
+              emptyTitle="No documents uploaded yet"
+              emptyDescription="Signed quotations, client Purchase Orders, and technical specifications will appear here."
+            />
           </Card>
         </div>
       )}
@@ -1721,49 +1967,15 @@ export default function QuotationViewPage() {
             </Button>
           </div>
 
-          <Card bodyClassName="p-0">
-            <div className="overflow-x-auto">
-              <TableContainer>
-                <thead>
-                  <tr>
-                    <Th className="w-36">SENT ON</Th>
-                    <Th className="w-48">TO</Th>
-                    <Th>SUBJECT</Th>
-                    <Th className="w-24 text-center">REVISION</Th>
-                    <Th className="w-28 text-center">RESULT</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {(quotation.mailLogs || []).length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-text-muted text-xs">
-                        No email history recorded for this quotation.
-                      </td>
-                    </tr>
-                  ) : (
-                    quotation.mailLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-surface/50 transition-colors">
-                        <Td className="font-mono text-xs text-text-muted">{log.sentAt}</Td>
-                        <Td className="text-xs font-medium text-heading">{log.to}</Td>
-                        <Td className="text-xs text-heading">{log.subject}</Td>
-                        <Td className="text-center font-mono text-xs">Rev {log.revisionNo}</Td>
-                        <Td className="text-center">
-                          <Badge
-                            variant={log.result === 'Success' ? 'success' : 'danger'}
-                            size="sm"
-                          >
-                            {log.result}
-                          </Badge>
-                          {log.error && (
-                            <span className="block text-3xs text-danger mt-0.5">{log.error}</span>
-                          )}
-                        </Td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </TableContainer>
-            </div>
+          <Card padding="none">
+            <DataTable
+              table={mailLogsTable}
+              columns={mailLogColumns}
+              showPagination={(quotation?.mailLogs?.length || 0) > 10}
+              entityName="email logs"
+              emptyTitle="No email history recorded"
+              emptyDescription="Record of quotation emails sent directly to the client will appear here."
+            />
           </Card>
         </div>
       )}
@@ -1866,6 +2078,19 @@ export default function QuotationViewPage() {
         isOpen={isMailModalOpen}
         onClose={() => setIsMailModalOpen(false)}
         quotation={enhancedQuotation || quotation}
+      />
+
+      <ConfirmModal
+        isOpen={isConfirmApprovalOpen}
+        onClose={() => setIsConfirmApprovalOpen(false)}
+        onConfirm={async () => {
+          setIsConfirmApprovalOpen(false);
+          await handleApprove();
+        }}
+        title={quotation?.approvalStatus === 4 ? 'Resubmit Quotation for Approval?' : 'Submit Quotation for Approval?'}
+        message={`Are you sure you want to ${quotation?.approvalStatus === 4 ? 'resubmit' : 'submit'} quotation "${quotation?.quotationNo}" for managerial approval? Once submitted, the quotation will be placed in the approval queue.`}
+        confirmText={quotation?.approvalStatus === 4 ? 'Resubmit' : 'Submit'}
+        confirmVariant="primary"
       />
     </div>
   );
