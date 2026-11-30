@@ -5,7 +5,6 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 import {
   ChevronUp,
@@ -61,7 +60,8 @@ function renderCellValue(column, row, index) {
     return column.render(row[column.key], row, index);
   }
 
-  const value = row[column.key];
+  const rawValue = row[column.key];
+  const value = typeof column.formatValue === 'function' ? column.formatValue(rawValue, row) : rawValue;
 
   switch (column.format) {
     case 'currency': {
@@ -365,28 +365,3 @@ export default function ReportTable({
     </div>
   );
 }
-
-ReportTable.propTypes = {
-  columns: PropTypes.arrayOf(
-    PropTypes.shape({
-      key: PropTypes.string.isRequired,
-      label: PropTypes.string.isRequired,
-      format: PropTypes.oneOf(['text', 'currency', 'number', 'percent', 'date', 'badge', 'link']),
-      width: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-      align: PropTypes.oneOf(['left', 'center', 'right']),
-      render: PropTypes.func,
-      getHref: PropTypes.func,
-      href: PropTypes.string,
-      badgeVariant: PropTypes.func,
-    })
-  ).isRequired,
-  data: PropTypes.array,
-  totalCount: PropTypes.number,
-  pageNumber: PropTypes.number,
-  pageSize: PropTypes.number,
-  onPageChange: PropTypes.func,
-  isLoading: PropTypes.bool,
-  emptyMessage: PropTypes.string,
-  mobileCardRenderer: PropTypes.func,
-  className: PropTypes.string,
-};

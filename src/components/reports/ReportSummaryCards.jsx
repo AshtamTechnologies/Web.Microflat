@@ -6,7 +6,6 @@
  */
 
 import React from 'react';
-import PropTypes from 'prop-types';
 import { Card } from '../ui';
 import { formatNumber } from '../../utils/format';
 
@@ -87,17 +86,3 @@ export default function ReportSummaryCards({ summary = [], isLoading = false, cl
     </div>
   );
 }
-
-ReportSummaryCards.propTypes = {
-  summary: PropTypes.arrayOf(
-    PropTypes.shape({
-      label: PropTypes.string.isRequired,
-      value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-      format: PropTypes.oneOf(['number', 'currency', 'percent', 'text']),
-      icon: PropTypes.elementType,
-      color: PropTypes.string,
-    })
-  ),
-  isLoading: PropTypes.bool,
-  className: PropTypes.string,
-};

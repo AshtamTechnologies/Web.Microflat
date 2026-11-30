@@ -126,6 +126,7 @@ import CompanyBankDetailsViewPage from './pages/companyBankDetails/CompanyBankDe
 import { CompanyBankDetailsProvider } from './context/CompanyBankDetailsContext';
 import { ProcessFlowProvider } from './context/ProcessFlowContext';
 import ReportsHubPage from './pages/reports/ReportsHubPage';
+import ReportViewPage from './pages/reports/ReportViewPage';
 import ReportPlaceholderPage from './pages/reports/ReportPlaceholderPage';
 import ScrollToTop from './components/common/ScrollToTop';
 import { GlobalTooltip } from './components/ui';
@@ -342,27 +343,27 @@ export default function App() {
 
               {/* Reports Routes */}
               <Route path="/reports" element={<ReportsHubPage />} />
-              <Route path="/reports/inquiry-register" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/pending-follow-up" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/sales-funnel" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/lost-business" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/lead-source-performance" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/deal-pipeline" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/quotation-register" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/price-discount" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/order-book" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/pending-delivery" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/product-sales" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/tax-summary" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/client-business" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/salesperson-scorecard" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/project-status" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/project-cost" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/pending-approvals" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/approval-history" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/client-directory" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/vendor-compliance" element={<ReportPlaceholderPage />} />
-              <Route path="/reports/product-catalogue" element={<ReportPlaceholderPage />} />
+              <Route path="/reports/inquiry-register" element={<ReportViewPage />} />
+              <Route path="/reports/pending-follow-up" element={<ReportViewPage />} />
+              <Route path="/reports/sales-funnel" element={<ReportViewPage />} />
+              <Route path="/reports/lost-business" element={<ReportViewPage />} />
+              <Route path="/reports/lead-source-performance" element={<ReportViewPage />} />
+              <Route path="/reports/deal-pipeline" element={<ReportViewPage />} />
+              <Route path="/reports/quotation-register" element={<ReportViewPage />} />
+              <Route path="/reports/price-discount" element={<ReportViewPage />} />
+              <Route path="/reports/order-book" element={<ReportViewPage />} />
+              <Route path="/reports/pending-delivery" element={<ReportViewPage />} />
+              <Route path="/reports/product-sales" element={<ReportViewPage />} />
+              <Route path="/reports/tax-summary" element={<ReportViewPage />} />
+              <Route path="/reports/client-business" element={<ReportViewPage />} />
+              <Route path="/reports/salesperson-scorecard" element={<ReportViewPage />} />
+              <Route path="/reports/project-status" element={<ReportViewPage />} />
+              <Route path="/reports/project-cost" element={<ReportViewPage />} />
+              <Route path="/reports/pending-approvals" element={<ReportViewPage />} />
+              <Route path="/reports/approval-history" element={<ReportViewPage />} />
+              <Route path="/reports/client-directory" element={<ReportViewPage />} />
+              <Route path="/reports/vendor-compliance" element={<ReportViewPage />} />
+              <Route path="/reports/product-catalogue" element={<ReportViewPage />} />
 
               {/* Configuration Routes */}
               <Route path="/configuration/series" element={<Navigate to="/configuration/series/po" replace />} />
