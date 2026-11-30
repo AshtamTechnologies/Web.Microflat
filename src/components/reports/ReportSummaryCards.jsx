@@ -39,6 +39,42 @@ export function formatSummaryValue(value, format = 'text') {
   }
 }
 
+/**
+ * Resolves the primary and secondary display values for a summary item.
+ * Supports backend ReportTotalDto schema: { label, count, value }
+ */
+export function resolveCardDisplay(item) {
+  const hasCount = item.count !== undefined && item.count !== null;
+  const hasValue = item.value !== undefined && item.value !== null && Number(item.value) !== 0;
+
+  if (hasValue) {
+    const isCurrency =
+      item.format === 'currency' ||
+      /value|revenue|amount|total|sales|cost|orders/i.test(item.label || '');
+
+    const formattedVal = isCurrency
+      ? `₹${formatNumber(item.value)}`
+      : formatSummaryValue(item.value, item.format);
+
+    return {
+      main: formattedVal,
+      sub: hasCount && item.count > 0 ? `${formatNumber(item.count)} records` : null,
+    };
+  }
+
+  if (hasCount) {
+    return {
+      main: formatNumber(item.count),
+      sub: null,
+    };
+  }
+
+  return {
+    main: formatSummaryValue(item.value, item.format),
+    sub: null,
+  };
+}
+
 export default function ReportSummaryCards({ summary = [], isLoading = false, className = '' }) {
   if (isLoading) {
     const skeletonCount = summary?.length > 0 ? summary.length : 4;
@@ -59,6 +95,8 @@ export default function ReportSummaryCards({ summary = [], isLoading = false, cl
     <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-flow-col lg:auto-cols-fr gap-3 ${className}`}>
       {summary.map((item, idx) => {
         const Icon = item.icon;
+        const display = resolveCardDisplay(item);
+
         return (
           <Card
             key={idx}
@@ -76,9 +114,16 @@ export default function ReportSummaryCards({ summary = [], isLoading = false, cl
             )}
             <div className="min-w-0 flex-1">
               <p className="text-xs text-text-muted truncate font-medium">{item.label}</p>
-              <p className="text-lg font-bold text-heading tracking-tight mt-0.5">
-                {formatSummaryValue(item.value, item.format)}
-              </p>
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <p className="text-lg font-bold text-heading tracking-tight">
+                  {display.main}
+                </p>
+                {display.sub && (
+                  <span className="text-2xs text-text-muted font-normal">
+                    ({display.sub})
+                  </span>
+                )}
+              </div>
             </div>
           </Card>
         );

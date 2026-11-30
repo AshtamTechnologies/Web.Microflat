@@ -40,6 +40,12 @@ export default function ReportFilterBar({
   isLoading = false,
   className = '',
 }) {
+  const hasActiveFilters = useMemo(() => {
+    return Object.values(values || {}).some(
+      (v) => v !== '' && v !== null && v !== undefined && v !== false
+    );
+  }, [values]);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (onApply) onApply();
@@ -205,20 +211,9 @@ export default function ReportFilterBar({
           return null;
         })}
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 pt-1 sm:pt-0 ml-auto sm:ml-0">
-          {onApply && (
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              loading={isLoading}
-              icon={<Filter size={14} />}
-            >
-              Run Report
-            </Button>
-          )}
-          {onReset && (
+        {/* Reset Filters Action Button (Live filtering applies automatically) */}
+        {hasActiveFilters && onReset && (
+          <div className="flex items-center gap-2 pt-1 sm:pt-0 ml-auto sm:ml-0">
             <Button
               type="button"
               variant="ghost"
@@ -226,11 +221,12 @@ export default function ReportFilterBar({
               disabled={isLoading}
               onClick={onReset}
               icon={<RotateCcw size={14} />}
+              className="text-xs text-text-muted hover:text-heading"
             >
-              Reset
+              Reset Filters
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </form>
     </Card>
   );

@@ -10,7 +10,7 @@ import { ApprovalStatusLabel } from '../../constants/approvalStatus';
 export const REPORT_CONFIGS = {
   // ── Sales & CRM ───────────────────────────────────────────────────────────
   'inquiry-register': {
-    title: 'Inquiry Register',
+    title: 'Inquiry Master',
     subtitle: 'Comprehensive registry of incoming inquiries, statuses, and assigned sales representatives.',
     fetchFn: reportService.getInquiryRegister,
     filters: [
@@ -20,22 +20,30 @@ export const REPORT_CONFIGS = {
       { type: 'search', key: 'Search', placeholder: 'Search inquiry no, client...' },
     ],
     columns: [
-      { key: 'inquiryNo', label: 'Inquiry No', format: 'text' },
+      { key: 'inquiryNo', label: 'Inquiry No', format: 'text', width: 140 },
+      { key: 'inquiryDate', label: 'Date', format: 'date', width: 110 },
+      { key: 'companyName', label: 'Company / Client', format: 'text', width: 220 },
+      { key: 'priority', label: 'Priority', format: 'badge', width: 100 },
+      { key: 'status', label: 'Status', format: 'badge', width: 110 },
+      { key: 'assignedToName', label: 'Assigned To', format: 'text', width: 150 },
+    ],
+    exportColumns: [
+      { key: 'inquiryNo', label: 'Inquiry No' },
       { key: 'inquiryDate', label: 'Date', format: 'date' },
-      { key: 'companyName', label: 'Company / Client', format: 'text' },
-      { key: 'contactPersonName', label: 'Contact Person', format: 'text' },
-      { key: 'email', label: 'Email', format: 'text' },
-      { key: 'mobileNo', label: 'Phone', format: 'text' },
-      { key: 'region', label: 'Region', format: 'text' },
-      { key: 'source', label: 'Source', format: 'text' },
-      { key: 'priority', label: 'Priority', format: 'badge' },
-      { key: 'status', label: 'Status', format: 'badge' },
-      { key: 'assignedToName', label: 'Assigned To', format: 'text' },
+      { key: 'companyName', label: 'Company / Client' },
+      { key: 'contactPersonName', label: 'Contact Person' },
+      { key: 'email', label: 'Email' },
+      { key: 'mobileNo', label: 'Phone' },
+      { key: 'region', label: 'Region' },
+      { key: 'source', label: 'Source' },
+      { key: 'priority', label: 'Priority' },
+      { key: 'status', label: 'Status' },
+      { key: 'assignedToName', label: 'Assigned To' },
     ],
   },
 
   'pending-follow-up': {
-    title: 'Pending Follow-up',
+    title: 'Follow-up Tracker',
     subtitle: 'Ageing and upcoming client follow-ups across inquiries and active negotiations.',
     fetchFn: reportService.getPendingFollowUp,
     filters: [
@@ -57,6 +65,9 @@ export const REPORT_CONFIGS = {
     subtitle: 'Conversion stages and deal pipeline velocity from inquiry to won order.',
     fetchFn: reportService.getSalesFunnel,
     hasChart: true,
+    chartNameKey: 'stage',
+    chartValueKey: 'value',
+    chartTitle: 'Pipeline Value by Stage (₹)',
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -71,7 +82,7 @@ export const REPORT_CONFIGS = {
   },
 
   'lost-business': {
-    title: 'Lost Business Analysis',
+    title: 'Loss Reason Analysis',
     subtitle: 'Dropped inquiries and lost negotiations with categorized loss reasons.',
     fetchFn: reportService.getLostBusiness,
     filters: [
@@ -92,10 +103,13 @@ export const REPORT_CONFIGS = {
   },
 
   'lead-source-performance': {
-    title: 'Lead Source Performance',
+    title: 'Lead Channel ROI',
     subtitle: 'Effectiveness and conversion rates across different marketing and inquiry channels.',
     fetchFn: reportService.getLeadSourcePerformance,
     hasChart: true,
+    chartNameKey: 'sourceName',
+    chartValueKey: 'orderValue',
+    chartTitle: 'Revenue by Lead Channel (₹)',
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -113,7 +127,7 @@ export const REPORT_CONFIGS = {
   },
 
   'deal-pipeline': {
-    title: 'Deal Pipeline',
+    title: 'Active Deals',
     subtitle: 'Active opportunities in pipeline with expected values and negotiation stages.',
     fetchFn: reportService.getDealPipeline,
     filters: [
@@ -136,7 +150,7 @@ export const REPORT_CONFIGS = {
 
   // ── Quotations & Orders ───────────────────────────────────────────────────
   'quotation-register': {
-    title: 'Quotation Register',
+    title: 'Quotes Master',
     subtitle: 'Official commercial quotations issued, latest revisions, validity, and statuses.',
     fetchFn: reportService.getQuotationRegister,
     filters: [
@@ -182,7 +196,7 @@ export const REPORT_CONFIGS = {
   },
 
   'order-book': {
-    title: 'Order Book',
+    title: 'Confirmed Orders',
     subtitle: 'Confirmed sales orders booked, order values, and fulfillment progress.',
     fetchFn: reportService.getOrderBook,
     filters: [
@@ -203,7 +217,7 @@ export const REPORT_CONFIGS = {
   },
 
   'pending-delivery': {
-    title: 'Pending Delivery',
+    title: 'Dispatch & Delivery Schedule',
     subtitle: 'Orders pending shipment, manufacturing progress, and overdue dispatch tracking.',
     fetchFn: reportService.getPendingDelivery,
     filters: [
@@ -224,7 +238,7 @@ export const REPORT_CONFIGS = {
   },
 
   'product-sales': {
-    title: 'Product Sales & Demand',
+    title: 'Sales by Product',
     subtitle: 'Quantity and volume sales breakdown by product family, category, and client.',
     fetchFn: reportService.getProductSales,
     filters: [
@@ -245,7 +259,7 @@ export const REPORT_CONFIGS = {
   },
 
   'tax-summary': {
-    title: 'Tax & GST Summary',
+    title: 'Tax Summary',
     subtitle: 'Taxable supplies, CGST, SGST, IGST breakdown across commercial invoices and orders.',
     fetchFn: reportService.getTaxSummary,
     filters: [
@@ -262,7 +276,7 @@ export const REPORT_CONFIGS = {
   },
 
   'client-business': {
-    title: 'Client-wise Business Report',
+    title: 'Customer Account Summary',
     subtitle: 'Inquiries, quotations, orders, value, win % and last activity per client.',
     fetchFn: reportService.getClientBusiness,
     filters: [
@@ -272,25 +286,36 @@ export const REPORT_CONFIGS = {
       { type: 'search', key: 'Search', placeholder: 'Search client code, name...' },
     ],
     columns: [
-      { key: 'clientCode', label: 'Client Code', format: 'text' },
-      { key: 'clientName', label: 'Client Name', format: 'text' },
-      { key: 'inquiries', label: 'Inquiries', format: 'number', align: 'right' },
-      { key: 'quotations', label: 'Quotations', format: 'number', align: 'right' },
-      { key: 'orders', label: 'Orders', format: 'number', align: 'right' },
-      { key: 'orderValue', label: 'Order Value', format: 'currency', align: 'right' },
-      { key: 'wonInquiries', label: 'Won', format: 'number', align: 'right' },
-      { key: 'winPercent', label: 'Win Rate %', format: 'percent', align: 'right' },
-      { key: 'lastInquiryDate', label: 'Last Inquiry', format: 'date' },
-      { key: 'lastOrderDate', label: 'Last Order', format: 'date' },
+      { key: 'clientName', label: 'Client Name', format: 'text', width: 220 },
+      { key: 'inquiries', label: 'Inquiries', format: 'number', align: 'right', width: 110 },
+      { key: 'quotations', label: 'Quotations', format: 'number', align: 'right', width: 110 },
+      { key: 'orders', label: 'Orders', format: 'number', align: 'right', width: 100 },
+      { key: 'orderValue', label: 'Order Value', format: 'currency', align: 'right', width: 140 },
+      { key: 'winPercent', label: 'Win Rate %', format: 'percent', align: 'right', width: 110 },
+    ],
+    exportColumns: [
+      { key: 'clientCode', label: 'Client Code' },
+      { key: 'clientName', label: 'Client Name' },
+      { key: 'inquiries', label: 'Inquiries' },
+      { key: 'quotations', label: 'Quotations' },
+      { key: 'orders', label: 'Orders' },
+      { key: 'orderValue', label: 'Order Value', format: 'currency' },
+      { key: 'wonInquiries', label: 'Won Inquiries' },
+      { key: 'winPercent', label: 'Win Rate %', format: 'percent' },
+      { key: 'lastInquiryDate', label: 'Last Inquiry Date', format: 'date' },
+      { key: 'lastOrderDate', label: 'Last Order Date', format: 'date' },
     ],
   },
 
   // ── People & Scorecards ───────────────────────────────────────────────────
   'salesperson-scorecard': {
-    title: 'Salesperson Scorecard',
+    title: 'Executive Sales Scorecard',
     subtitle: 'Individual sales performance metrics, deal closures, conversion rates, and revenue.',
     fetchFn: reportService.getSalespersonScorecard,
     hasChart: true,
+    chartNameKey: 'userName',
+    chartValueKey: 'orderValue',
+    chartTitle: 'Revenue by Salesperson (₹)',
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -350,6 +375,7 @@ export const REPORT_CONFIGS = {
     title: 'Pending Approvals',
     subtitle: 'Pending approval requests and work-queue items with who holds them and days pending.',
     fetchFn: reportService.getPendingApprovals,
+    hideSummaryCards: true,
     filters: [
       {
         type: 'select',
@@ -364,14 +390,23 @@ export const REPORT_CONFIGS = {
       { type: 'search', key: 'Search', placeholder: 'Search doc no, requested by...' },
     ],
     columns: [
-      { key: 'source', label: 'Type', format: 'badge' },
-      { key: 'moduleName', label: 'Module', format: 'badge' },
-      { key: 'reference', label: 'Document No', format: 'text' },
-      { key: 'title', label: 'Subject / Title', format: 'text' },
-      { key: 'initiatedByName', label: 'Requested By', format: 'text' },
+      { key: 'source', label: 'Type', format: 'badge', width: 110 },
+      { key: 'reference', label: 'Document No', format: 'text', width: 140 },
+      { key: 'moduleName', label: 'Module', format: 'badge', width: 140 },
+      { key: 'title', label: 'Subject / Title', format: 'text', width: 260 },
+      { key: 'pendingWith', label: 'Pending With', format: 'text', width: 140 },
+      { key: 'daysPending', label: 'Days Pending', format: 'number', align: 'right', width: 100 },
+    ],
+    exportColumns: [
+      { key: 'source', label: 'Type' },
+      { key: 'reference', label: 'Document No' },
+      { key: 'moduleName', label: 'Module' },
+      { key: 'title', label: 'Subject / Title' },
+      { key: 'initiatedByName', label: 'Requested By' },
       { key: 'initiatedOn', label: 'Submitted On', format: 'date' },
-      { key: 'pendingWith', label: 'Pending With', format: 'text' },
-      { key: 'daysPending', label: 'Days Pending', format: 'number', align: 'right' },
+      { key: 'pendingWith', label: 'Pending With' },
+      { key: 'daysPending', label: 'Days Pending' },
+      { key: 'dueDate', label: 'Due Date', format: 'date' },
     ],
   },
 
@@ -396,9 +431,9 @@ export const REPORT_CONFIGS = {
         format: 'badge',
         formatValue: (val) => ApprovalStatusLabel[val] || val,
       },
-      { key: 'actionedOn', label: 'Action Date', format: 'date' },
+      { key: 'actionedOn', label: 'Action Date', format: 'date', width: 120 },
       { key: 'comments', label: 'Comments / Remarks', format: 'text' },
-      { key: 'hoursTaken', label: 'Hours Taken', format: 'number', align: 'right' },
+      { key: 'hoursTaken', label: 'Hours Taken', format: 'number', align: 'right', width: 140 },
     ],
   },
 
@@ -430,7 +465,7 @@ export const REPORT_CONFIGS = {
   },
 
   'vendor-compliance': {
-    title: 'Vendor Compliance & Verification',
+    title: 'Vendor Details',
     subtitle: 'Vendor qualification status, PAN/GST compliance, and bank account verification.',
     fetchFn: reportService.getVendorCompliance,
     filters: [

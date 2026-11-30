@@ -83,7 +83,7 @@ export default function ReportViewPage() {
 
   // Fetch report data from the backend API
   const loadReport = useCallback(
-    async (appliedFilters = filterValues, page = pageNumber) => {
+    async (appliedFilters = {}, page = 1) => {
       if (!config?.fetchFn) {
         setIsLoading(false);
         return;
@@ -115,18 +115,27 @@ export default function ReportViewPage() {
         setIsLoading(false);
       }
     },
-    [config, filterValues, pageNumber, pageSize, slug]
+    [config, pageSize, slug]
   );
 
-  // Reset state and load data on report route change
+  // Reset state on report route change
   useEffect(() => {
     setFilterValues({});
     setPageNumber(1);
     setRawResponse(null);
-    loadReport({}, 1);
   }, [slug]);
 
+  // Live filtering: automatically triggers whenever filterValues or pageNumber change (debounced for smooth typing)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadReport(filterValues, pageNumber);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [filterValues, pageNumber, loadReport]);
+
   const handleFilterChange = (key, value) => {
+    setPageNumber(1);
     setFilterValues((prev) => ({
       ...prev,
       [key]: value,
@@ -134,14 +143,12 @@ export default function ReportViewPage() {
   };
 
   const handleResetFilters = () => {
-    setFilterValues({});
     setPageNumber(1);
-    loadReport({}, 1);
+    setFilterValues({});
   };
 
   const handlePageChange = (newPage) => {
     setPageNumber(newPage);
-    loadReport(filterValues, newPage);
   };
 
   // Safely extract table items, totalCount, and KPI summaries
@@ -180,14 +187,42 @@ export default function ReportViewPage() {
     return deriveColumnsFromData(tableData);
   }, [config, tableData]);
 
-  // Chart data extraction (for visual reports like sales-funnel or scorecard)
+  // Columns to export to Excel (includes all fields even if some are hidden from the table view)
+  const exportColumns = useMemo(() => {
+    return config?.exportColumns || columns;
+  }, [config, columns]);
+
+  // Chart data extraction (for visual reports like sales-funnel, lead-source, or scorecard)
   const chartData = useMemo(() => {
     if (!config?.hasChart || !Array.isArray(tableData) || tableData.length === 0) return null;
-    return tableData.map((row) => ({
-      name: row.stage || row.source || row.salespersonName || row.name || 'Item',
-      value: Number(row.value || row.totalValue || row.totalSalesValue || row.count || 0),
-      count: Number(row.count || row.inquiriesCount || 0),
-    }));
+    return tableData.map((row) => {
+      const name =
+        (config.chartNameKey && row[config.chartNameKey]) ||
+        row.userName ||
+        row.sourceName ||
+        row.stage ||
+        row.source ||
+        row.salespersonName ||
+        row.name ||
+        'Item';
+
+      const val =
+        (config.chartValueKey && row[config.chartValueKey] !== undefined ? row[config.chartValueKey] : null) ??
+        row.orderValue ??
+        row.value ??
+        row.totalValue ??
+        row.totalSalesValue ??
+        row.count ??
+        0;
+
+      const count = Number(row.count ?? row.inquiries ?? row.inquiriesCount ?? row.orders ?? 0);
+
+      return {
+        name,
+        value: Number(val) || 0,
+        count,
+      };
+    });
   }, [config, tableData]);
 
   // Fetch full dataset for export (all pages)
@@ -237,7 +272,7 @@ export default function ReportViewPage() {
             </Button>
             <ReportExportButton
               data={tableData}
-              columns={columns}
+              columns={exportColumns}
               filename={`${slug}-report`}
               disabled={isLoading || tableData.length === 0}
               onExportAll={handleExportAll}
@@ -252,17 +287,13 @@ export default function ReportViewPage() {
           filters={config.filters}
           values={filterValues}
           onChange={handleFilterChange}
-          onApply={() => {
-            setPageNumber(1);
-            loadReport(filterValues, 1);
-          }}
           onReset={handleResetFilters}
           isLoading={isLoading}
         />
       )}
 
       {/* KPI Metric Summary Cards */}
-      {summaryData && summaryData.length > 0 && (
+      {!config?.hideSummaryCards && summaryData && summaryData.length > 0 && (
         <ReportSummaryCards summary={summaryData} isLoading={isLoading} />
       )}
 
@@ -272,7 +303,7 @@ export default function ReportViewPage() {
           <div className="flex items-center gap-2 mb-4">
             <BarChart2 size={16} className="text-primary" />
             <h4 className="text-xs font-bold uppercase tracking-wider text-heading">
-              Visual Metric Breakdown
+              {config?.chartTitle || 'Visual Metric Breakdown'}
             </h4>
           </div>
           <div className="h-64 w-full">
@@ -322,12 +353,14 @@ export default function ReportViewPage() {
       {(!error || isLoading) && (
         <ReportTable
           columns={columns}
+          allColumns={exportColumns}
           data={tableData}
           totalCount={totalCount}
           pageNumber={pageNumber}
           pageSize={pageSize}
           onPageChange={handlePageChange}
           isLoading={isLoading}
+          reportTitle={reportTitle}
           emptyMessage={`No records found in ${reportTitle} for the selected filter criteria.`}
         />
       )}
