@@ -685,6 +685,13 @@ export default function SalesOrderFormPage() {
           if (/^\d+$/.test(String(initialQuotationId).trim()) && Number(String(initialQuotationId).trim()) > 0) {
             numericId = Number(String(initialQuotationId).trim());
             fullQuote = await quotationService.getQuotationById(numericId).catch(() => null);
+            const poData = await quotationService.getQuotationPo(numericId).catch(() => null);
+            if (fullQuote && poData) {
+              fullQuote.poDetails = poData;
+              fullQuote.poNumber = poData.poNumber || fullQuote.poNumber;
+              fullQuote.poReceivedDate = poData.receivedOn || poData.poReceivedDate || fullQuote.poReceivedDate;
+              fullQuote.expectedDeliveryDate = poData.expectedDeliveryDate || fullQuote.expectedDeliveryDate;
+            }
           }
 
           if (!fullQuote) {
@@ -701,6 +708,13 @@ export default function SalesOrderFormPage() {
               if (candId) {
                 numericId = Number(candId);
                 fullQuote = await quotationService.getQuotationById(numericId).catch(() => null);
+                const poData = await quotationService.getQuotationPo(numericId).catch(() => null);
+                if (fullQuote && poData) {
+                  fullQuote.poDetails = poData;
+                  fullQuote.poNumber = poData.poNumber || fullQuote.poNumber;
+                  fullQuote.poReceivedDate = poData.receivedOn || poData.poReceivedDate || fullQuote.poReceivedDate;
+                  fullQuote.expectedDeliveryDate = poData.expectedDeliveryDate || fullQuote.expectedDeliveryDate;
+                }
               }
               fullQuote = fullQuote || quote;
             }
@@ -1306,10 +1320,17 @@ export default function SalesOrderFormPage() {
 
     let fullQuote = null;
 
-    // 1. If numericId is found, attempt getQuotationById
+    // 1. If numericId is found, attempt getQuotationById and getQuotationPo
     if (numericId) {
       try {
         fullQuote = await quotationService.getQuotationById(numericId);
+        const poData = await quotationService.getQuotationPo(numericId).catch(() => null);
+        if (fullQuote && poData) {
+          fullQuote.poDetails = poData;
+          fullQuote.poNumber = poData.poNumber || fullQuote.poNumber;
+          fullQuote.poReceivedDate = poData.receivedOn || poData.poReceivedDate || fullQuote.poReceivedDate;
+          fullQuote.expectedDeliveryDate = poData.expectedDeliveryDate || fullQuote.expectedDeliveryDate;
+        }
       } catch (err) {
         console.warn(`GET /api/quotations/${numericId} failed:`, err);
       }
@@ -1771,9 +1792,11 @@ export default function SalesOrderFormPage() {
       clientAddressId: formData.clientAddressId ? Number(formData.clientAddressId) : null,
       clientContactId: formData.clientContactId ? Number(formData.clientContactId) : null,
       currencyId: formData.currencyId ? Number(formData.currencyId) : null,
-      taxes: Array.isArray(formData.selectedTaxIds) && formData.selectedTaxIds.length > 0
-        ? formData.selectedTaxIds.map((id) => ({ taxConfigDetailId: Number(id) }))
-        : (formData.taxes || []),
+      taxes: isDirect
+        ? (Array.isArray(formData.selectedTaxIds) && formData.selectedTaxIds.length > 0
+            ? formData.selectedTaxIds.map((id) => ({ taxConfigDetailId: Number(id) }))
+            : (formData.taxes || []))
+        : null,
       paymentTermId: formData.paymentTermId ? Number(formData.paymentTermId) : null,
       deliveryTermId: formData.deliveryTermId ? Number(formData.deliveryTermId) : null,
       paymentTerms: Array.isArray(formData.paymentTerms)
@@ -1794,7 +1817,7 @@ export default function SalesOrderFormPage() {
             otherCharges: item.otherCharges !== undefined && item.otherCharges !== null ? Number(item.otherCharges) : null,
             remarks: item.remarks || null,
           }))
-        : formData.lineItems,
+        : null,
     };
 
     try {
@@ -1806,8 +1829,13 @@ export default function SalesOrderFormPage() {
         }
       } else {
         const created = await createSalesOrder(payload);
-        if (created?.id) {
-          navigate(`/sales-orders/${created.id}`);
+        if (created?.id || created?.orderConfirmationId) {
+          const newOrderNo = created.orderConfirmationNo || created.id;
+          const targetOrderId = created.id || created.orderConfirmationId;
+          toast.success(
+            `Sales Order ${newOrderNo} created successfully${formData.quotationNo ? ` from Quotation ${formData.quotationNo}` : ''}.`
+          );
+          navigate(`/sales-orders/${targetOrderId}`);
         }
       }
     } catch (err) {

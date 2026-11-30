@@ -6,7 +6,6 @@
 import { axiosInstance } from '../../axiosConfig/axiosInstance';
 import { DELIVERY_TERMS_ENDPOINTS } from './deliveryTermsEndpoints';
 import { normalizeApiError } from '../../utils/apiError';
-import * as mockDeliveryTerms from './deliveryTermService.mock';
 
 export async function listDeliveryTerms(params = {}) {
   try {
@@ -19,10 +18,6 @@ export async function listDeliveryTerms(params = {}) {
     const response = await axiosInstance.get(DELIVERY_TERMS_ENDPOINTS.DELIVERY_TERMS, { params: query });
     return response.data;
   } catch (error) {
-    if (!error.response || error.response.status === 404 || error.response.status === 502) {
-      console.warn('Real Delivery Terms API unavailable, falling back to mock:', error.message);
-      return mockDeliveryTerms.listDeliveryTerms(params);
-    }
     throw normalizeApiError(error);
   }
 }
@@ -32,9 +27,6 @@ export async function getDeliveryTerm(id) {
     const response = await axiosInstance.get(DELIVERY_TERMS_ENDPOINTS.DELIVERY_TERM_BY_ID(id));
     return response.data;
   } catch (error) {
-    if (!error.response || error.response.status === 404 || error.response.status === 502) {
-      return mockDeliveryTerms.getDeliveryTerm(id);
-    }
     throw normalizeApiError(error);
   }
 }
@@ -44,9 +36,6 @@ export async function createDeliveryTerm(data) {
     const response = await axiosInstance.post(DELIVERY_TERMS_ENDPOINTS.DELIVERY_TERMS, data);
     return response.data;
   } catch (error) {
-    if (!error.response || error.response.status === 404 || error.response.status === 502) {
-      return mockDeliveryTerms.createDeliveryTerm(data);
-    }
     throw normalizeApiError(error);
   }
 }
@@ -56,9 +45,6 @@ export async function updateDeliveryTerm(id, data) {
     const response = await axiosInstance.put(DELIVERY_TERMS_ENDPOINTS.DELIVERY_TERM_BY_ID(id), data);
     return response.data;
   } catch (error) {
-    if (!error.response || error.response.status === 404 || error.response.status === 502) {
-      return mockDeliveryTerms.updateDeliveryTerm(id, data);
-    }
     throw normalizeApiError(error);
   }
 }
@@ -70,9 +56,6 @@ export async function updateDeliveryTermStatus(id, isActive) {
     });
     return response.data;
   } catch (error) {
-    if (!error.response || error.response.status === 404 || error.response.status === 502) {
-      return mockDeliveryTerms.updateDeliveryTermStatus(id, isActive);
-    }
     throw normalizeApiError(error);
   }
 }

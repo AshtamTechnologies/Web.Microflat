@@ -306,17 +306,19 @@ export function QuotationsProvider({ children }) {
     const apiUpdated = await quotationService.recordQuotationPo(quotationId, poData);
     let sanitized = sanitizeQuotation(apiUpdated);
     try {
-      const refreshed = await quotationService.getQuotationById(quotationId);
+      const refreshed = await fetchQuotationDetail(quotationId);
       if (refreshed) sanitized = sanitizeQuotation(refreshed);
     } catch (e) {
       toast.error(e?.detail || e?.message || 'PO was recorded, but the quotation details could not be refreshed.');
     }
+    sanitized.poReceived = true;
+    sanitized.status = 'PO Received';
     setQuotations((prev) =>
-      prev.map((q) => (String(q.id) === String(quotationId) || String(q.quotationNo) === String(quotationId) ? { ...q, ...sanitized, poReceived: true } : q))
+      prev.map((q) => (String(q.id) === String(quotationId) || String(q.quotationNo) === String(quotationId) ? { ...q, ...sanitized, poReceived: true, status: 'PO Received' } : q))
     );
     toast.success('Customer Purchase Order recorded successfully');
     return sanitized;
-  }, []);
+  }, [fetchQuotationDetail]);
 
   /**
    * Add Negotiation Stage
