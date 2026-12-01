@@ -2,7 +2,6 @@
  * ChartCard.jsx — Reusable Card container for Dashboard Charts and Analytical Widgets.
  */
 
-import React from 'react';
 import { Card, EmptyState, ErrorBanner } from '../../../components/ui';
 import { IconChevronRight } from '../../../constants/icons';
 import { Link } from 'react-router-dom';
@@ -17,6 +16,7 @@ export default function ChartCard({
   isLoading = false,
   error = null,
   isEmpty = false,
+  currentStatus = false, // true = shows today's numbers, not affected by the Period filter
   emptyTitle = 'No data available',
   emptyDescription = 'There is no data to display for the selected period.',
   children,
@@ -31,6 +31,14 @@ export default function ChartCard({
           <div className="flex items-center gap-2">
             <h3 className="font-semibold text-heading text-sm sm:text-base truncate">{title}</h3>
             {badge}
+            {currentStatus && (
+              <span
+                className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface text-text-muted border border-border"
+                title="Shows today's numbers. Not affected by the Period filter."
+              >
+                Current status
+              </span>
+            )}
           </div>
           {subtitle && (
             <p className="text-xs text-text-muted mt-0.5 truncate">{subtitle}</p>
@@ -75,7 +83,7 @@ export default function ChartCard({
           </div>
         ) : error ? (
           <div className="p-4 flex items-center justify-center">
-            <ErrorBanner error={error} />
+            <ErrorBanner message={typeof error === 'string' ? error : error?.message || 'Could not load this section.'} />
           </div>
         ) : isEmpty ? (
           <div className="p-4 flex items-center justify-center">

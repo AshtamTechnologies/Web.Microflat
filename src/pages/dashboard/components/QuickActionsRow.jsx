@@ -2,10 +2,8 @@
  * QuickActionsRow.jsx — 1-Click Fast Navigation Shortcuts for MicroFlat.
  */
 
-import React from 'react';
 import { Link } from 'react-router-dom';
 import {
-  IconAdd,
   IconInquiry,
   IconQuotation,
   IconPR,
@@ -16,18 +14,18 @@ import {
 const QUICK_ACTIONS = [
   {
     label: 'New Inquiry',
-    path: '/inquiries',
+    path: '/inquiries/new',
     icon: IconInquiry,
     color: 'text-sky-600 bg-sky-500/10 hover:bg-sky-500/20 border-sky-500/20',
   },
   {
-    label: 'Create Quote',
+    label: 'New Quotation',
     path: '/quotations/new',
     icon: IconQuotation,
     color: 'text-amber-600 bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/20',
   },
   {
-    label: 'New Requisition',
+    label: 'New Purchase Requisition',
     path: '/purchase-requisition/create',
     icon: IconPR,
     color: 'text-emerald-600 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/20',
@@ -50,7 +48,7 @@ export default function QuickActionsRow({ className = '' }) {
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       <span className="text-xs font-semibold text-text-muted uppercase tracking-wider mr-1 hidden sm:inline-block">
-        Quick Actions:
+        Create new:
       </span>
       {QUICK_ACTIONS.map((action) => {
         const Icon = action.icon;

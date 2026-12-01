@@ -6,7 +6,7 @@
  */
 
 import { useState, useMemo, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   useReactTable,
   getCoreRowModel,
@@ -67,14 +67,22 @@ const columnHelper = createColumnHelper();
 
 export default function SalesOrdersPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { salesOrders = [], refreshSalesOrders, lookups, isLoading } = useSalesOrdersContext();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(() => searchParams.get('fromDate') || '');
+  const [toDate, setToDate] = useState(() => searchParams.get('toDate') || '');
+
+  useEffect(() => {
+    const urlFrom = searchParams.get('fromDate');
+    const urlTo = searchParams.get('toDate');
+    if (urlFrom !== null) setFromDate(urlFrom);
+    if (urlTo !== null) setToDate(urlTo);
+  }, [searchParams]);
   const [sorting, setSorting] = useState([]);
   const [columnSizing, setColumnSizing] = useState({});
 

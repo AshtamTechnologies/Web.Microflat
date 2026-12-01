@@ -7,7 +7,6 @@
  *   - reportService.getApprovalHistory
  */
 
-import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import MetricCard from '../MetricCard';
 import ChartCard from '../ChartCard';
@@ -16,13 +15,14 @@ import {
   IconApproval,
   IconClock,
   IconSuccess,
-  IconChevronRight,
 } from '../../../../constants/icons';
 import { Badge, Button } from '../../../../components/ui';
+import { daysWaiting } from '../../utils/dashboardFormatters';
 
 export default function ApprovalsQueueTab({
   approvalSummary = {},
   awaitingMeList = [],
+  awaitingMeCount: awaitingMeCountProp,
   approvalHistoryData = [],
   isLoading = false,
   error = null,
@@ -30,14 +30,14 @@ export default function ApprovalsQueueTab({
   const navigate = useNavigate();
 
   const totalPending = Number(approvalSummary.pending) || Number(approvalSummary.totalPending) || awaitingMeList.length || 0;
-  const awaitingMeCount = awaitingMeList.length;
+  const awaitingMeCount = awaitingMeCountProp ?? awaitingMeList.length;
 
-  // Calculate average hours taken from history if available
+  // Calculate average hours taken from history if available (no static fallback)
   const historyWithHours = approvalHistoryData.filter((h) => Number(h.hoursTaken) > 0);
   const avgHoursTaken =
     historyWithHours.length > 0
-      ? Math.round(historyWithHours.reduce((acc, curr) => acc + Number(curr.hoursTaken), 0) / historyWithHours.length)
-      : 18;
+      ? `${Math.round(historyWithHours.reduce((acc, curr) => acc + Number(curr.hoursTaken), 0) / historyWithHours.length)} hrs`
+      : '—';
 
   // Donut data
   const approvalDonutData = [
@@ -53,7 +53,7 @@ export default function ApprovalsQueueTab({
           percentage: totalPending ? Math.round((d.value / totalPending) * 100) : 0,
         }))
       : totalPending > 0
-      ? [{ name: 'Pending Items', value: totalPending, color: '#0076BA', percentage: 100 }]
+      ? [{ name: 'Waiting for approval', value: totalPending, color: '#0076BA', percentage: 100 }]
       : [];
 
   return (
@@ -61,9 +61,10 @@ export default function ApprovalsQueueTab({
       {/* ── 1. Governance & SLA KPIs ───────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          label="Total Pending"
+          label="Waiting for Approval"
           value={totalPending}
-          subtext="Across Entire System"
+          subtext="In all modules"
+          currentStatus
           icon={IconApproval}
           iconColor="text-amber-600"
           iconBg="bg-amber-500/10"
@@ -73,9 +74,10 @@ export default function ApprovalsQueueTab({
         />
 
         <MetricCard
-          label="Assigned to Me"
+          label="Waiting for You"
           value={awaitingMeCount}
-          subtext="Immediate Attention"
+          subtext="Needs your decision"
+          currentStatus
           icon={IconClock}
           iconColor="text-sky-600"
           iconBg="bg-sky-500/10"
@@ -85,9 +87,9 @@ export default function ApprovalsQueueTab({
         />
 
         <MetricCard
-          label="Avg Turnaround"
-          value={`${avgHoursTaken} hrs`}
-          subtext="Decision SLA Time"
+          label="Average Time to Decide"
+          value={avgHoursTaken}
+          subtext="From request to decision"
           icon={IconClock}
           iconColor="text-indigo-600"
           iconBg="bg-indigo-500/10"
@@ -96,9 +98,9 @@ export default function ApprovalsQueueTab({
         />
 
         <MetricCard
-          label="Decisions Closed"
+          label="Decisions Made"
           value={approvalHistoryData.length || '—'}
-          subtext="Approved / Rejected"
+          subtext="Approved or rejected in the period"
           icon={IconSuccess}
           iconColor="text-emerald-600"
           iconBg="bg-emerald-500/10"
@@ -108,11 +110,12 @@ export default function ApprovalsQueueTab({
       </div>
 
       {/* ── 2. Approval Distribution Donut & Module Shortcuts ──────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-5">
         <ChartCard
-          title="Approval Backlog by Module"
-          subtitle="Distribution of pending requests waiting for sign-off"
-          actionText="Global Approvals"
+          title="Approvals Waiting, by Type"
+          subtitle="What kind of requests are waiting for a decision"
+          currentStatus
+          actionText="Open Approvals"
           actionLink="/approvals"
           isLoading={isLoading}
           error={error}
@@ -123,71 +126,29 @@ export default function ApprovalsQueueTab({
             onSegmentClick={() => navigate('/approvals')}
           />
         </ChartCard>
-
-        <ChartCard
-          title="Module Approval Gateways"
-          subtitle="Direct links to module-specific approval consoles"
-          actionText="Settings"
-          actionLink="/approvals/settings"
-          isLoading={isLoading}
-        >
-          <div className="p-4 space-y-2.5">
-            <div
-              onClick={() => navigate('/approvals?module=PURCHASE_REQUISITION')}
-              className="p-3 bg-surface border border-border/80 rounded-xl hover:border-primary/50 cursor-pointer transition-all flex items-center justify-between"
-            >
-              <div>
-                <h4 className="text-sm font-semibold text-heading">Purchase Requisition Approvals</h4>
-                <p className="text-xs text-text-muted">Review departmental material & tooling requests</p>
-              </div>
-              <Badge variant="role">PR</Badge>
-            </div>
-
-            <div
-              onClick={() => navigate('/approvals?module=VENDOR')}
-              className="p-3 bg-surface border border-border/80 rounded-xl hover:border-primary/50 cursor-pointer transition-all flex items-center justify-between"
-            >
-              <div>
-                <h4 className="text-sm font-semibold text-heading">Vendor Approvals</h4>
-                <p className="text-xs text-text-muted">Review supplier onboarding & compliance submissions</p>
-              </div>
-              <Badge variant="info">Vendor</Badge>
-            </div>
-
-            <div
-              onClick={() => navigate('/approvals?module=QUOTATION')}
-              className="p-3 bg-surface border border-border/80 rounded-xl hover:border-primary/50 cursor-pointer transition-all flex items-center justify-between"
-            >
-              <div>
-                <h4 className="text-sm font-semibold text-heading">Quotation Commercial Approvals</h4>
-                <p className="text-xs text-text-muted">Review price revisions, discounts, and terms</p>
-              </div>
-              <Badge variant="warning">Quote</Badge>
-            </div>
-          </div>
-        </ChartCard>
       </div>
 
       {/* ── 3. Active To-Do List Awaiting Current User ───────────────────────── */}
       <ChartCard
-        title="Immediate Items in Your Work Queue"
-        subtitle="Requests requiring your signature or review"
+        title="Your Pending Approvals"
+        subtitle="Requests waiting for your decision"
+        currentStatus
         actionText="Open My Queue"
         actionLink="/my-queue"
         isLoading={isLoading}
         isEmpty={!isLoading && awaitingMeList.length === 0}
-        emptyTitle="No Pending Tasks"
-        emptyDescription="Great job! You have addressed all items in your queue."
+        emptyTitle="All caught up"
+        emptyDescription="Nothing is waiting for your approval."
       >
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="border-b border-border/70 text-text-muted font-medium">
                 <th className="py-2.5 px-3">Document No</th>
-                <th className="py-2.5 px-3">Module</th>
+                <th className="py-2.5 px-3">Type</th>
                 <th className="py-2.5 px-3">Subject / Title</th>
                 <th className="py-2.5 px-3">Requested By</th>
-                <th className="py-2.5 px-3 text-right">Days Pending</th>
+                <th className="py-2.5 px-3 text-right">Waiting (days)</th>
                 <th className="py-2.5 px-3 text-center">Action</th>
               </tr>
             </thead>
@@ -198,7 +159,7 @@ export default function ApprovalsQueueTab({
                   className="hover:bg-surface/50 transition-colors"
                 >
                   <td className="py-2.5 px-3 font-semibold font-mono text-heading">
-                    {req.reference || req.documentNo || `#${req.id}`}
+                    {req.vendorCode || req.referenceTitle || `#${req.id}`}
                   </td>
                   <td className="py-2.5 px-3">
                     <Badge variant="role" size="xs">
@@ -206,19 +167,19 @@ export default function ApprovalsQueueTab({
                     </Badge>
                   </td>
                   <td className="py-2.5 px-3 text-heading max-w-[200px] truncate">
-                    {req.title || 'Approval Request'}
+                    {req.referenceTitle || req.typeName || 'Approval request'}
                   </td>
                   <td className="py-2.5 px-3 text-text-muted">
                     {req.initiatedByName || '—'}
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono text-text-muted">
-                    {req.daysPending ?? 0}d
+                    {daysWaiting(req) ?? '—'}
                   </td>
                   <td className="py-2.5 px-3 text-center">
                     <Button
                       size="xs"
                       variant="primary"
-                      onClick={() => navigate('/approvals')}
+                      onClick={() => navigate(req.id ? `/approvals/${req.id}` : '/approvals')}
                     >
                       Review
                     </Button>
