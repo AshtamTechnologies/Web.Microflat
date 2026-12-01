@@ -4,7 +4,7 @@
  * Dynamically renders filter bars, summary KPI cards, data tables, charts, and CSV/Excel export.
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -31,6 +31,7 @@ import {
   ReportExportButton,
 } from '../../components/reports';
 import { REPORT_CONFIGS } from './reportConfigs';
+import { MERGED_REPORT_CONFIGS } from './mergedReportConfigs';
 
 /**
  * Derives column definitions automatically from row data if config is not available.
@@ -64,8 +65,8 @@ export default function ReportViewPage() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
-  const slug = useLocation().pathname.split('/').filter(Boolean).pop() || '';
-  const config = REPORT_CONFIGS[slug];
+  const slug = pathname.split('/').filter(Boolean).pop() || '';
+  const config = MERGED_REPORT_CONFIGS[slug] || REPORT_CONFIGS[slug];
 
   const reportTitle =
     config?.title ||
@@ -127,12 +128,13 @@ export default function ReportViewPage() {
 
   // Live filtering: automatically triggers whenever filterValues or pageNumber change (debounced for smooth typing)
   useEffect(() => {
+    if (config?.clientSidePagination && pageNumber > 1) return undefined;
     const timer = setTimeout(() => {
       loadReport(filterValues, pageNumber);
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [filterValues, pageNumber, loadReport]);
+  }, [config, filterValues, pageNumber, loadReport]);
 
   const handleFilterChange = (key, value) => {
     setPageNumber(1);
@@ -160,8 +162,10 @@ export default function ReportViewPage() {
     let summary = null;
 
     if (Array.isArray(rawResponse)) {
-      items = rawResponse;
       total = rawResponse.length;
+      items = config?.clientSidePagination
+        ? rawResponse.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)
+        : rawResponse;
     } else if (rawResponse.items) {
       if (Array.isArray(rawResponse.items)) {
         items = rawResponse.items;
@@ -179,7 +183,7 @@ export default function ReportViewPage() {
     }
 
     return { tableData: items, totalCount: total, summaryData: summary };
-  }, [rawResponse]);
+  }, [rawResponse, config, pageNumber, pageSize]);
 
   // Determine active columns (from config or derived)
   const columns = useMemo(() => {
