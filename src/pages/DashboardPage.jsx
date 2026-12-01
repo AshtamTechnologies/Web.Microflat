@@ -10,46 +10,45 @@
  *   - Non-blocking parallel data fetching via Promise.allSettled().
  */
 
-import React, { useState, useEffect, useCallback, useTransition } from 'react';
+import { useState, useEffect, useCallback, useTransition } from 'react';
 import {
   PageHeader,
   ScrollableTabs,
   ErrorBanner,
 } from '../components/ui';
 import {
-  IconDashboard,
   IconInquiry,
-  IconVendor,
+  IconClient,
   IconSalesOrder,
-  IconApproval,
+  IconMyQueue,
 } from '../constants/icons';
 
 // Dashboard Modular Components
-import DashboardFilterBar, { getDatesFromPreset } from './dashboard/components/DashboardFilterBar';
+import DashboardFilterBar from './dashboard/components/DashboardFilterBar';
 import QuickActionsRow from './dashboard/components/QuickActionsRow';
+import { getDatesFromPreset, DEFAULT_PRESET } from './dashboard/utils/dashboardFormatters';
 
 // Module Tabs
-import OverviewTab from './dashboard/components/tabs/OverviewTab';
 import SalesCrmTab from './dashboard/components/tabs/SalesCrmTab';
-import ProcurementTab from './dashboard/components/tabs/ProcurementTab';
+import ClientsTab from './dashboard/components/tabs/ClientsTab';
 import OrdersProjectsTab from './dashboard/components/tabs/OrdersProjectsTab';
-import ApprovalsQueueTab from './dashboard/components/tabs/ApprovalsQueueTab';
+import MyQueueTab from './dashboard/components/tabs/MyQueueTab';
 
 // System Services (100% existing APIs)
 import {
   reportService,
-  approvalsService,
-  vendorService,
+  myQueueService,
   inquiryService,
   dealService,
+  quotationService,
+  orderConfirmationService,
 } from '../services';
 
 const TABS = [
-  { id: 'overview', label: 'Executive Overview', icon: IconDashboard },
-  { id: 'sales', label: 'Sales & CRM', icon: IconInquiry },
-  { id: 'procurement', label: 'Procurement & Vendors', icon: IconVendor },
-  { id: 'orders', label: 'Orders & Operations', icon: IconSalesOrder },
-  { id: 'approvals', label: 'Approvals & Queue', icon: IconApproval },
+  { id: 'sales', label: 'Sales', icon: IconInquiry },
+  { id: 'clients', label: 'Clients', icon: IconClient },
+  { id: 'orders', label: 'Sales Orders', icon: IconSalesOrder },
+  { id: 'myQueue', label: 'My Work Queue', icon: IconMyQueue },
 ];
 
 /**
@@ -65,166 +64,219 @@ function extractItems(response) {
 }
 
 export default function DashboardPage() {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState('sales');
   const [, startTransition] = useTransition();
 
   // ── Global Filter State ───────────────────────────────────────────────────
-  const initialDates = getDatesFromPreset('THIS_YEAR');
+  const initialDates = getDatesFromPreset(DEFAULT_PRESET);
   const [filters, setFilters] = useState({
-    datePreset: 'THIS_YEAR',
+    datePreset: DEFAULT_PRESET,
     fromDate: initialDates.fromDate,
     toDate: initialDates.toDate,
-    financialYearId: undefined,
   });
 
   const [lastUpdated, setLastUpdated] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [loadWarning, setLoadWarning] = useState('');
 
   // ── Live Domain Data States ───────────────────────────────────────────────
   const [funnelData, setFunnelData] = useState([]);
   const [orderBookData, setOrderBookData] = useState([]);
-  const [approvalSummary, setApprovalSummary] = useState({});
-  const [awaitingMeList, setAwaitingMeList] = useState([]);
-  const [vendorSummary, setVendorSummary] = useState({});
+  const [myQueueItems, setMyQueueItems] = useState([]);
+  const [myQueueSummary, setMyQueueSummary] = useState({});
   const [leadSourcesData, setLeadSourcesData] = useState([]);
   const [quotationsData, setQuotationsData] = useState([]);
-  const [vendorComplianceData, setVendorComplianceData] = useState([]);
-  const [pendingDeliveryData, setPendingDeliveryData] = useState([]);
-  const [projectStatusData, setProjectStatusData] = useState([]);
-  const [approvalHistoryData, setApprovalHistoryData] = useState([]);
+  const [latestQuotationsList, setLatestQuotationsList] = useState([]);
+  const [latestConfirmedOrdersList, setLatestConfirmedOrdersList] = useState([]);
+  const [clientBusinessData, setClientBusinessData] = useState([]);
   const [inquirySummary, setInquirySummary] = useState({});
   const [inquiriesList, setInquiriesList] = useState([]);
+  const [inquiriesTotalCount, setInquiriesTotalCount] = useState(0);
   const [dealsList, setDealsList] = useState([]);
+  const [dealsTotalCount, setDealsTotalCount] = useState(0);
 
   // ── Unified Dynamic Data Loader ───────────────────────────────────────────
-  const loadDashboardData = useCallback(async (currentFilters = filters, showRefreshIndicator = false) => {
-    if (showRefreshIndicator) setIsRefreshing(true);
-    else setIsLoading(true);
-    setError(null);
-
+  const fetchDashboardData = useCallback(async (currentFilters) => {
     const params = {};
     if (currentFilters.fromDate) params.FromDate = currentFilters.fromDate;
     if (currentFilters.toDate) params.ToDate = currentFilters.toDate;
-    if (currentFilters.financialYearId) params.FinancialYearId = currentFilters.financialYearId;
+
+    const listDateParams = { pageSize: 50 };
+    if (currentFilters.fromDate) listDateParams.fromDate = currentFilters.fromDate;
+    if (currentFilters.toDate) listDateParams.toDate = currentFilters.toDate;
 
     try {
       // Parallel non-blocking execution across all core domain endpoints
       const results = await Promise.allSettled([
         reportService.getSalesFunnel(params),
         reportService.getOrderBook(params),
-        approvalsService.getApprovalSummary({ mine: false }),
-        approvalsService.getAwaitingMeApprovals({ pageSize: 10 }),
-        vendorService.getVendorSummary(),
+        myQueueService.listQueue({ status: 'Pending', pageSize: 10 }),
+        myQueueService.getQueueSummary(),
         reportService.getLeadSourcePerformance(params),
         reportService.getQuotationRegister(params),
-        reportService.getVendorCompliance(),
-        reportService.getPendingDelivery(),
-        reportService.getProjectStatus(),
-        reportService.getApprovalHistory(params),
+        reportService.getClientBusiness(params),
         inquiryService.getInquirySummary(),
-        inquiryService.listInquiries({ pageSize: 50 }),
-        dealService.listDeals({ pageSize: 50 }),
+        inquiryService.listInquiries(listDateParams),
+        dealService.listDeals(listDateParams),
+        quotationService.listQuotations(listDateParams),
+        orderConfirmationService.listOrderConfirmations({ ...listDateParams, status: 'Confirmed' }),
       ]);
 
       // Unpack results safely
       const [
         funnelRes,
         orderBookRes,
-        approvalSumRes,
-        awaitingRes,
-        vendorSumRes,
+        myQueueRes,
+        myQueueSumRes,
         leadRes,
         quoteRes,
-        vendorCompRes,
-        deliveryRes,
-        projectRes,
-        historyRes,
+        clientBizRes,
         inqSummaryRes,
         inqListRes,
         dealsRes,
+        quoteListRes,
+        orderListRes,
       ] = results;
+
+      // Friendly section names, in the same order as the requests above (used if one fails)
+      const SECTION_NAMES = [
+        'Sales funnel', 'Orders', 'My queue', 'My queue summary',
+        'Inquiry sources', 'Quotations', 'Client business', 'Inquiry summary', 'Inquiries', 'Deals',
+        'Latest quotations', 'Latest orders',
+      ];
+      const failedSections = [
+        ...new Set(results.map((r, i) => (r.status === 'rejected' ? SECTION_NAMES[i] : null)).filter(Boolean)),
+      ];
 
       const rawFunnel = funnelRes.status === 'fulfilled' ? extractItems(funnelRes.value) : [];
       const rawOrderBook = orderBookRes.status === 'fulfilled' ? extractItems(orderBookRes.value) : [];
       const rawQuotes = quoteRes.status === 'fulfilled' ? extractItems(quoteRes.value) : [];
       const rawInqSummary = inqSummaryRes.status === 'fulfilled' ? (inqSummaryRes.value || {}) : {};
       const rawInquiries = inqListRes.status === 'fulfilled' ? extractItems(inqListRes.value) : [];
-      const rawDeals = dealsRes.status === 'fulfilled' ? extractItems(dealsRes.value) : [];
+      let rawDeals = dealsRes.status === 'fulfilled' ? extractItems(dealsRes.value) : [];
+      if (dealsRes.status === 'fulfilled' && Number(dealsRes.value?.totalPages) > 1) {
+        const lastPage = Math.min(Number(dealsRes.value.totalPages), 20);
+        const pageResults = await Promise.allSettled(
+          Array.from({ length: lastPage - 1 }, (_, i) =>
+            dealService.listDeals({ ...listDateParams, pageNumber: i + 2 })
+          )
+        );
+        pageResults.forEach((r) => {
+          if (r.status === 'fulfilled') rawDeals = rawDeals.concat(extractItems(r.value));
+          else if (!failedSections.includes('Deals')) failedSections.push('Deals');
+        });
+      }
+
+      const hasDateFilter = Boolean(currentFilters.fromDate || currentFilters.toDate);
+      const resolvedInqTotal = hasDateFilter
+        ? (inqListRes.status === 'fulfilled' ? (inqListRes.value?.totalCount ?? rawInquiries.length) : 0)
+        : (rawInqSummary.total ?? (inqListRes.status === 'fulfilled' ? (inqListRes.value?.totalCount ?? rawInquiries.length) : 0));
+      const resolvedDealsTotal = dealsRes.status === 'fulfilled' ? (dealsRes.value?.totalCount ?? rawDeals.length) : 0;
 
       setOrderBookData(rawOrderBook);
       setQuotationsData(rawQuotes);
+      setLatestQuotationsList(quoteListRes.status === 'fulfilled' ? extractItems(quoteListRes.value) : []);
+      setLatestConfirmedOrdersList(orderListRes.status === 'fulfilled' ? extractItems(orderListRes.value) : []);
       setInquirySummary(rawInqSummary);
       setInquiriesList(rawInquiries);
+      setInquiriesTotalCount(resolvedInqTotal);
       setDealsList(rawDeals);
+      setDealsTotalCount(resolvedDealsTotal);
 
-      if (approvalSumRes.status === 'fulfilled') setApprovalSummary(approvalSumRes.value || {});
-      if (awaitingRes.status === 'fulfilled') setAwaitingMeList(extractItems(awaitingRes.value));
-      if (vendorSumRes.status === 'fulfilled') setVendorSummary(vendorSumRes.value || {});
-      if (leadRes.status === 'fulfilled') setLeadSourcesData(extractItems(leadRes.value));
-      if (vendorCompRes.status === 'fulfilled') setVendorComplianceData(extractItems(vendorCompRes.value));
-      if (deliveryRes.status === 'fulfilled') setPendingDeliveryData(extractItems(deliveryRes.value));
-      if (projectRes.status === 'fulfilled') setProjectStatusData(extractItems(projectRes.value));
-      if (historyRes.status === 'fulfilled') setApprovalHistoryData(extractItems(historyRes.value));
+      setMyQueueItems(myQueueRes.status === 'fulfilled' ? extractItems(myQueueRes.value) : []);
+      setMyQueueSummary(myQueueSumRes.status === 'fulfilled' ? myQueueSumRes.value || {} : {});
+      setLeadSourcesData(leadRes.status === 'fulfilled' ? extractItems(leadRes.value) : []);
+      setClientBusinessData(clientBizRes.status === 'fulfilled' ? extractItems(clientBizRes.value) : []);
 
-      // Resolve funnel data: use report if returned, otherwise synthesize from real live inquiry/deal/quote/order data
+      // Resolve funnel data: use report if returned, otherwise synthesize strictly from live API records (zero guessed multipliers)
       if (rawFunnel.length > 0) {
         setFunnelData(rawFunnel);
       } else {
-        const totalInq = rawInqSummary.total || rawInquiries.length || 0;
-        const totalDeals = rawDeals.length || rawInqSummary.quoting || Math.round(totalInq * 0.7);
-        const totalQuotes = rawQuotes.length || Math.round(totalInq * 0.5);
-        const totalWon = rawOrderBook.length || rawInqSummary.won || 0;
+        const confirmedOrderBook = rawOrderBook.filter(
+          (o) => String(o.status || '').toLowerCase() === 'confirmed'
+        );
+        const totalInq = resolvedInqTotal;
+        const totalDeals = resolvedDealsTotal;
+        const totalQuotes = rawQuotes.length;
+        const totalWon = confirmedOrderBook.length;
 
+        const dealsVal = rawDeals.reduce(
+          (acc, d) => acc + (Number(d.negotiatedValue ?? d.expectedValue ?? d.dealValue) || 0),
+          0
+        );
         const quotesVal = rawQuotes.reduce((acc, q) => acc + (Number(q.totalAmount) || 0), 0);
-        const ordersVal = rawOrderBook.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
-        const dealsVal = rawDeals.reduce((acc, d) => acc + (Number(d.expectedValue || d.dealValue) || 0), 0) || Math.max(quotesVal * 1.2, 2500000);
-        const inqVal = totalInq > 0 ? Math.max(dealsVal * 1.3, 4000000) : 0;
+        const ordersVal = confirmedOrderBook.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
 
         const synthesizedFunnel = [
           {
             stage: 'Inquiries',
             count: totalInq,
-            value: inqVal,
-            conversionPercent: 100,
+            value: null, // Inquiries do not store a commercial price/amount
+            hasAmount: false,
+            conversionPercent: totalInq > 0 ? 100 : 0,
           },
           {
             stage: 'Deals',
             count: totalDeals,
             value: dealsVal,
-            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalDeals / totalInq) * 100)) : 70,
+            hasAmount: true,
+            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalDeals / totalInq) * 100)) : 0,
           },
           {
             stage: 'Quotations',
             count: totalQuotes,
             value: quotesVal,
-            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalQuotes / totalInq) * 100)) : 50,
+            hasAmount: true,
+            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalQuotes / totalInq) * 100)) : 0,
           },
           {
             stage: 'Won Orders',
             count: totalWon,
             value: ordersVal,
-            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalWon / totalInq) * 100)) : 25,
+            hasAmount: true,
+            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalWon / totalInq) * 100)) : 0,
           },
         ];
         setFunnelData(synthesizedFunnel);
       }
 
       setLastUpdated(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setError(null);
+      setLoadWarning(
+        failedSections.length > 0
+          ? `Some numbers could not be loaded (${failedSections.join(', ')}). They are shown as empty. Press Refresh to try again.`
+          : ''
+      );
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
-      setError(err);
+      setError(err?.message || 'The dashboard could not be loaded. Please try again.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [filters]);
+  }, []);
 
   // Initial load and filter change trigger
   useEffect(() => {
-    loadDashboardData(filters, false);
-  }, [filters, loadDashboardData]);
+    let active = true;
+    const run = async () => {
+      if (active) await fetchDashboardData(filters);
+    };
+    run();
+    return () => {
+      active = false;
+    };
+  }, [filters, fetchDashboardData]);
+
+  // Filter change handler sets loading before effect runs
+  function handleFilterChange(nextFilters) {
+    setIsLoading(true);
+    setError(null);
+    setLoadWarning('');
+    setFilters(nextFilters);
+  }
 
   // Tab switch handler with smooth concurrent transition
   function handleTabChange(tabId) {
@@ -235,16 +287,18 @@ export default function DashboardPage() {
 
   // Refresh handler
   function handleRefresh() {
-    loadDashboardData(filters, true);
+    setIsRefreshing(true);
+    setError(null);
+    setLoadWarning('');
+    fetchDashboardData(filters);
   }
 
   return (
     <div className="space-y-6 pb-12">
       {/* ── Page Header ───────────────────────────────────────────────────── */}
       <PageHeader
-        title="MicroFlat Dashboard"
-        subtitle="Executive cockpit, pipeline velocity, procurement, and operations status"
-        badge="Live"
+        title="Dashboard"
+        subtitle="A quick look at sales, purchasing, orders and approvals"
       />
 
       {/* ── Quick Actions ─────────────────────────────────────────────────── */}
@@ -253,18 +307,17 @@ export default function DashboardPage() {
       {/* ── Global Filter Bar ─────────────────────────────────────────────── */}
       <DashboardFilterBar
         filters={filters}
-        onChange={setFilters}
+        onChange={handleFilterChange}
         onRefresh={handleRefresh}
         isRefreshing={isRefreshing}
         lastUpdated={lastUpdated}
       />
 
       {/* ── Error Banner (if critical failure) ─────────────────────────────── */}
-      {error && (
+      {(error || loadWarning) && (
         <ErrorBanner
-          error={error}
-          onRetry={handleRefresh}
-          className="my-3"
+          variant={error ? 'danger' : 'warning'}
+          message={typeof error === 'string' ? error : loadWarning}
         />
       )}
 
@@ -280,39 +333,27 @@ export default function DashboardPage() {
 
       {/* ── Active Tab Viewport ────────────────────────────────────────────── */}
       <div className="pt-1">
-        {activeTab === 'overview' && (
-          <OverviewTab
-            funnelData={funnelData}
-            orderBookData={orderBookData}
-            quotationsData={quotationsData}
-            inquirySummary={inquirySummary}
-            inquiriesList={inquiriesList}
-            dealsList={dealsList}
-            approvalSummary={approvalSummary}
-            vendorSummary={vendorSummary}
-            awaitingMeList={awaitingMeList}
-            isLoading={isLoading}
-            error={error}
-          />
-        )}
-
         {activeTab === 'sales' && (
           <SalesCrmTab
             funnelData={funnelData}
             leadSourcesData={leadSourcesData}
             quotationsData={quotationsData}
+            latestQuotationsList={latestQuotationsList}
+            fromDate={filters.fromDate}
+            toDate={filters.toDate}
             inquirySummary={inquirySummary}
             inquiriesList={inquiriesList}
+            inquiriesTotalCount={inquiriesTotalCount}
             dealsList={dealsList}
+            dealsTotalCount={dealsTotalCount}
             isLoading={isLoading}
             error={error}
           />
         )}
 
-        {activeTab === 'procurement' && (
-          <ProcurementTab
-            vendorSummary={vendorSummary}
-            vendorComplianceData={vendorComplianceData}
+        {activeTab === 'clients' && (
+          <ClientsTab
+            clientBusinessData={clientBusinessData}
             isLoading={isLoading}
             error={error}
           />
@@ -321,18 +362,18 @@ export default function DashboardPage() {
         {activeTab === 'orders' && (
           <OrdersProjectsTab
             orderBookData={orderBookData}
-            pendingDeliveryData={pendingDeliveryData}
-            projectStatusData={projectStatusData}
+            latestConfirmedOrdersList={latestConfirmedOrdersList}
+            fromDate={filters.fromDate}
+            toDate={filters.toDate}
             isLoading={isLoading}
             error={error}
           />
         )}
 
-        {activeTab === 'approvals' && (
-          <ApprovalsQueueTab
-            approvalSummary={approvalSummary}
-            awaitingMeList={awaitingMeList}
-            approvalHistoryData={approvalHistoryData}
+        {activeTab === 'myQueue' && (
+          <MyQueueTab
+            myQueueItems={myQueueItems}
+            myQueueSummary={myQueueSummary}
             isLoading={isLoading}
             error={error}
           />

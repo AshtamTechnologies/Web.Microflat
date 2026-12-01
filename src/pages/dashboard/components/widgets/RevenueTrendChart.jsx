@@ -2,7 +2,6 @@
  * RevenueTrendChart.jsx — Monthly Order Booking & Sales Revenue Trend Chart.
  */
 
-import React from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -23,15 +22,9 @@ function CustomTrendTooltip({ active, payload, label }) {
         <div className="font-semibold text-heading mb-1">{label}</div>
         <div className="text-text-muted font-mono space-y-0.5">
           <div className="flex justify-between gap-4">
-            <span>Booked Value:</span>
+            <span>Confirmed Amount:</span>
             <strong className="text-primary font-bold">{formatFullINR(data.value)}</strong>
           </div>
-          {data.payload.orderCount !== undefined && (
-            <div className="flex justify-between gap-4 text-[11px]">
-              <span>Orders:</span>
-              <strong className="text-heading font-medium">{data.payload.orderCount}</strong>
-            </div>
-          )}
         </div>
       </div>
     );

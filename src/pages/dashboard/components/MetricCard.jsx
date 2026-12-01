@@ -8,7 +8,6 @@
  *   - Accessible button semantics when onClick is provided
  */
 
-import React from 'react';
 import { Card } from '../../../components/ui';
 import { IconChevronRight, IconArrowUp, IconArrowDown } from '../../../constants/icons';
 
@@ -23,8 +22,8 @@ export default function MetricCard({
   trendType = 'neutral', // 'positive' | 'negative' | 'neutral'
   onClick,
   isLoading = false,
+  currentStatus = false, // true = shows today's number, not affected by the Period filter
   className = '',
-  title,
 }) {
   if (isLoading) {
     return (
@@ -102,6 +101,15 @@ export default function MetricCard({
               )}
               {subtext && <span className="truncate">{subtext}</span>}
             </div>
+          )}
+
+          {currentStatus && (
+            <span
+              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface text-text-muted border border-border"
+              title="Shows today's numbers. Not affected by the Period filter."
+            >
+              Current status
+            </span>
           )}
         </div>
 

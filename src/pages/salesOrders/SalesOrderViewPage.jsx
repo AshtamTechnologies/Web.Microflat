@@ -205,8 +205,8 @@ export default function SalesOrderViewPage() {
         <p className="text-xs text-text-muted">
           {orderDetailError || `The requested sales order (${id}) does not exist.`}
         </p>
-        <Button variant="primary" onClick={() => navigate('/sales-orders')}>
-          Back to Sales Orders
+        <Button variant="primary" onClick={() => navigate(fromPath || '/sales-orders')}>
+          {fromPath === '/dashboard' ? 'Back to Dashboard' : 'Back to Sales Orders'}
         </Button>
       </div>
     );
@@ -296,7 +296,11 @@ export default function SalesOrderViewPage() {
             icon={IconBack}
             onClick={() => navigate(fromPath || '/sales-orders')}
           >
-            {fromPath?.startsWith('/projects') ? 'Back to Project' : 'Back to Sales Orders'}
+            {fromPath === '/dashboard'
+              ? 'Back to Dashboard'
+              : fromPath?.startsWith('/projects')
+                ? 'Back to Project'
+                : 'Back to Sales Orders'}
           </Button>
         }
         actions={

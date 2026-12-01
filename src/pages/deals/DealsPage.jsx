@@ -108,13 +108,17 @@ export default function DealsPage() {
     setSearchParams(newParams, { replace: true });
   };
 
-  // Sync state if URL view param changes externally (e.g. browser back/forward)
+  // Sync state if URL view or date params change (e.g. from Dashboard funnel or browser back/forward)
   useEffect(() => {
     const urlView = searchParams.get('view');
     if (urlView && (urlView === 'kanban' || urlView === 'list') && urlView !== viewMode) {
       setViewMode(urlView);
     }
-  }, [searchParams, viewMode]);
+    const urlFrom = searchParams.get('fromDate');
+    const urlTo = searchParams.get('toDate');
+    if (urlFrom !== null && urlFrom !== fromDate) setFromDate(urlFrom);
+    if (urlTo !== null && urlTo !== toDate) setToDate(urlTo);
+  }, [searchParams, viewMode, fromDate, toDate, setFromDate, setToDate]);
 
   const [sorting, setSorting] = useState([]);
   const [columnSizing, setColumnSizing] = useState({});

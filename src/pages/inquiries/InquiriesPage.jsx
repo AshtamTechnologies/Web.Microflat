@@ -36,6 +36,7 @@ import {
   TableToolbar,
   TableActions,
   KanbanBoard,
+  DatePicker,
 } from '../../components/ui';
 import toast from 'react-hot-toast';
 import { useInquiriesContext } from '../../context/InquiriesContext';
@@ -79,6 +80,10 @@ export default function InquiriesPage() {
     setStatusFilter,
     priorityFilter,
     setPriorityFilter,
+    fromDate,
+    setFromDate,
+    toDate,
+    setToDate,
     resetFilters,
     changeInquiryStatus,
     fetchInquiries,
@@ -331,8 +336,15 @@ export default function InquiriesPage() {
   };
 
   const hasActiveFilters = Boolean(
-    search.trim() || statusFilter !== 'ALL' || priorityFilter !== 'ALL'
+    search.trim() || statusFilter !== 'ALL' || priorityFilter !== 'ALL' || fromDate || toDate
   );
+
+  useEffect(() => {
+    const urlFrom = searchParams.get('fromDate');
+    const urlTo = searchParams.get('toDate');
+    if (urlFrom !== null && urlFrom !== fromDate) setFromDate(urlFrom);
+    if (urlTo !== null && urlTo !== toDate) setToDate(urlTo);
+  }, [searchParams, fromDate, toDate, setFromDate, setToDate]);
 
   // Sync search parameters from URL if any
   useEffect(() => {
@@ -356,13 +368,13 @@ export default function InquiriesPage() {
       return [
         ...(canCreateQuotation
           ? [{
-              label: 'Create Quotation',
-              icon: IconQuotation,
-              onClick: () =>
-                navigate(`/quotations/new?inquiryId=${inqId}`, {
-                  state: { from: '/inquiries' },
-                }),
-            }]
+            label: 'Create Quotation',
+            icon: IconQuotation,
+            onClick: () =>
+              navigate(`/quotations/new?inquiryId=${inqId}`, {
+                state: { from: '/inquiries' },
+              }),
+          }]
           : []),
         {
           label: 'Schedule Meeting',
@@ -660,11 +672,10 @@ export default function InquiriesPage() {
                 onClick={() => handleViewModeChange('list')}
                 title="Switch to List View"
                 aria-pressed={viewMode === 'list'}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  viewMode === 'list'
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${viewMode === 'list'
                     ? 'bg-primary text-white shadow-2xs'
                     : 'text-text-muted hover:text-heading hover:bg-surface-muted'
-                }`}
+                  }`}
               >
                 <IconListView size={15} />
                 <span className="hidden sm:inline">List</span>
@@ -674,11 +685,10 @@ export default function InquiriesPage() {
                 onClick={() => handleViewModeChange('kanban')}
                 title="Switch to Kanban Board View"
                 aria-pressed={viewMode === 'kanban'}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  viewMode === 'kanban'
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${viewMode === 'kanban'
                     ? 'bg-primary text-white shadow-2xs'
                     : 'text-text-muted hover:text-heading hover:bg-surface-muted'
-                }`}
+                  }`}
               >
                 <IconKanbanView size={15} />
                 <span className="hidden sm:inline">Kanban</span>
@@ -724,6 +734,24 @@ export default function InquiriesPage() {
             options={priorityFilterOptions}
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
+          />
+        </div>
+
+        <div className="w-full sm:w-36">
+          <DatePicker
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            max={toDate || undefined}
+            placeholder="From Date"
+          />
+        </div>
+
+        <div className="w-full sm:w-36">
+          <DatePicker
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            min={fromDate || undefined}
+            placeholder="To Date"
           />
         </div>
       </TableToolbar>
@@ -903,19 +931,17 @@ export default function InquiriesPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                        column.dotClass || 'bg-primary'
-                      }`}
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${column.dotClass || 'bg-primary'
+                        }`}
                     />
                     <span className="font-semibold text-xs text-heading uppercase tracking-wider truncate">
                       {column.name || column.id}
                     </span>
                   </div>
                   <span
-                    className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full border shrink-0 ${
-                      column.badgeClass ||
+                    className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full border shrink-0 ${column.badgeClass ||
                       'bg-surface text-text-muted border-border font-mono'
-                    }`}
+                      }`}
                   >
                     {count}
                   </span>
