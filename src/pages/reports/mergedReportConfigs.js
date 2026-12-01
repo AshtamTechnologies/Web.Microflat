@@ -107,13 +107,141 @@ async function fetchAllRows(fetchFn, filters = {}) {
 }
 
 async function fetchSources(sources, filters) {
+  const sourceParams = filters?._sourceParams;
   const entries = await Promise.all(
-    Object.entries(sources).map(async ([name, fetchFn]) => [name, await fetchAllRows(fetchFn, filters)])
+    Object.entries(sources).map(async ([name, fetchFn]) =>
+      [name, await fetchAllRows(
+        fetchFn,
+        sourceParams ? (sourceParams[name] || {}) : (
+          filters && typeof filters === 'object'
+            ? Object.fromEntries(Object.entries(filters).filter(([key]) => key !== '_sourceParams'))
+            : {}
+        )
+      )]
+    )
   );
   return Object.fromEntries(entries);
 }
 
-function makeReport(title, subtitle, area, columns, loadRows, roles = ['ADMIN', 'MANAGER']) {
+const GLOBAL_SEARCH_KEYS = [
+  'clientName', 'companyName', 'projectCode', 'projectName',
+  'orderConfirmationNo', 'quotationNo', 'inquiryNo', 'dealNo',
+  'documentNo', 'reference', 'productCode', 'productName',
+  'salesperson', 'assignedToName', 'currentPhase', 'shopFloorPhase',
+  'lossReason', 'comments',
+];
+
+const SEARCH_SKIP_KEYS = new Set([
+  'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
+  'projectId', 'dealId', 'inquiryId', 'quotationId', 'orderId', 'userId', 'companyId',
+  'initiatedBy', 'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
+  'actionedBy', 'actionedOnBehalfOf', '_sourceParams',
+]);
+
+function applyGlobalSearch(rows, search) {
+  const query = String(search || '').trim().toLowerCase();
+  if (!query) return rows;
+  return rows.filter((row) =>
+    GLOBAL_SEARCH_KEYS.some((key) =>
+      String(row?.[key] ?? '').toLowerCase().includes(query)
+    ) ||
+    Object.entries(row || {}).some(([key, value]) =>
+      !SEARCH_SKIP_KEYS.has(key) && String(value ?? '').toLowerCase().includes(query)
+    )
+  );
+}
+
+function applyReportFilters(rows, filters, filterRows) {
+  let filtered = applyGlobalSearch(rows, filters?.Search);
+
+  const textMatches = (row, key, filterKey) => {
+    const expected = filters?.[filterKey];
+    return !expected || String(row?.[key] ?? '').toLowerCase() === String(expected).toLowerCase();
+  };
+
+  filtered = filtered.filter((row) =>
+    textMatches(row, 'outcome', 'Outcome') &&
+    textMatches(row, 'urgencyLevel', 'Urgency') &&
+    textMatches(row, 'orderWon', 'OrderWon') &&
+    textMatches(row, 'marginConcessionVerdict', 'ConcessionVerdict') &&
+    textMatches(row, 'dispatchUrgency', 'DispatchUrgency') &&
+    textMatches(row, 'queueStatus', 'QueueStatus') &&
+    textMatches(row, 'slaStatus', 'SlaStatus') &&
+    textMatches(row, 'reportType', 'ReportType') &&
+    textMatches(row, 'isActive', 'CatalogStatus')
+  );
+
+  if (filters?.OverdueOnly) {
+    filtered = filtered.filter((row) =>
+      Object.prototype.hasOwnProperty.call(row, 'daysLeft')
+        ? (row.daysLeft ?? 0) < 0 || row.dispatchUrgency === 'Overdue'
+        : (row.delayDays || 0) > 0
+    );
+  }
+  if (filters?.OverBudgetOnly) {
+    filtered = filtered.filter((row) => (row.costOverrun || 0) > 0);
+  }
+  if (filters?.MissingGst) {
+    filtered = filtered.filter((row) => !row.gstNo);
+  }
+  if (filters?.WithOrdersOnly) {
+    filtered = filtered.filter((row) => (row.ordersWon || 0) > 0);
+  }
+  if (filters?.DealLinked) {
+    filtered = filtered.filter((row) =>
+      filters.DealLinked === 'Has Deal' ? Boolean(row.dealNo) : !row.dealNo
+    );
+  }
+  if (filters?.HasSalesOnly) {
+    filtered = filtered.filter((row) => (row.orderedQuantity || 0) > 0);
+  }
+  if (typeof filterRows === 'function') {
+    filtered = filterRows(filtered, filters);
+  }
+  return filtered;
+}
+
+function makeReport(
+  title,
+  subtitle,
+  area,
+  columns,
+  loadRows,
+  roles = ['ADMIN', 'MANAGER'],
+  filters = [],
+  options = {}
+) {
+  const fetchMergedRows = async (filterValues = {}) => {
+    const commonKeys = options.serverFilterKeys || ['FromDate', 'ToDate', 'FinancialYearId', 'Month'];
+    const sourceFilterKeys = options.sourceFilterKeys || {};
+    const sourceParams = {};
+
+    Object.entries(sourceFilterKeys).forEach(([sourceName, keys]) => {
+      sourceParams[sourceName] = Object.fromEntries(
+        keys.filter((key) => filterValues[key] !== '' && filterValues[key] !== null && filterValues[key] !== undefined)
+          .map((key) => [key, filterValues[key]])
+      );
+    });
+
+    const serverEnvelope = Object.keys(sourceFilterKeys).length
+      ? { _sourceParams: sourceParams }
+      : {
+        _sourceParams: {},
+        ...Object.fromEntries(
+          commonKeys.filter((key) =>
+            filterValues[key] !== '' && filterValues[key] !== null && filterValues[key] !== undefined
+          ).map((key) => [key, filterValues[key]])
+        ),
+      };
+
+    if (!Object.keys(sourceFilterKeys).length) {
+      serverEnvelope._sourceParams = null;
+    }
+
+    const rows = await loadRows(serverEnvelope, filterValues);
+    return applyReportFilters(rows, filterValues, options.filterRows);
+  };
+
   return {
     title,
     subtitle,
@@ -121,7 +249,8 @@ function makeReport(title, subtitle, area, columns, loadRows, roles = ['ADMIN', 
     columns,
     exportColumns: columns.map(({ key, label, format }) => ({ key, label, format })),
     clientSidePagination: true,
-    fetchFn: loadRows,
+    filters,
+    fetchFn: fetchMergedRows,
     roles,
   };
 }
@@ -171,6 +300,7 @@ const projectColumns = [
   { key: 'costOverrun', label: 'Cost Overrun (₹)', format: 'currency' },
   { key: 'realizedMarginPercent', label: 'Realized Margin %', format: 'percent' },
   { key: 'costOverrunPercent', label: 'Cost Overrun %', format: 'percent', align: 'right' },
+  { key: 'status', label: 'Status', format: 'badge' },
 ];
 
 const dispatchColumns = [
@@ -214,7 +344,7 @@ const approvalColumns = [
 
 export const MERGED_REPORT_CONFIGS = {
   'follow-up-pipeline-outcome': makeReport(
-    'Follow-Up & Pipeline Outcome',
+    'Follow-Ups & Lost Deals',
     'Connect follow-up aging and loss outcomes to quotations using document and inquiry references.',
     'Sales & CRM',
     followUpColumns,
@@ -272,11 +402,32 @@ export const MERGED_REPORT_CONFIGS = {
         };
       });
     },
-    ['ADMIN', 'MANAGER', 'USER']
+    ['ADMIN', 'MANAGER', 'USER'],
+    [
+      { type: 'search', key: 'Search', placeholder: 'Search doc no, client, loss reason...' },
+      { type: 'select', key: 'Outcome', label: 'Outcome', options: [{ value: '', label: 'All' }, { value: 'Won', label: 'Won' }, { value: 'Lost', label: 'Lost' }, { value: 'Active', label: 'Active' }] },
+      { type: 'select', key: 'Urgency', label: 'Urgency', options: [{ value: '', label: 'All' }, { value: 'Critical', label: 'Critical' }, { value: 'Moderate', label: 'Moderate' }, { value: 'Normal', label: 'Normal' }] },
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
+    ],
+    {
+      sourceFilterKeys: {
+        losses: ['FromDate', 'ToDate'],
+        quotes: ['FromDate', 'ToDate'],
+      },
+      filterRows: (rows, values) => rows.filter((row) => {
+        if (!values.FromDate && !values.ToDate) return true;
+        const dateValue = row.documentDate || row.lastActionOn || row.quotationDate || row.lossDate;
+        if (!dateValue) return true;
+        const date = new Date(dateValue);
+        if (values.FromDate && date < new Date(values.FromDate)) return false;
+        if (values.ToDate && date > new Date(`${values.ToDate}T23:59:59`)) return false;
+        return true;
+      }),
+    }
   ),
 
   'quotation-discount-order-realization': makeReport(
-    'Quotation, Discount & Order Realization',
+    'Quotes, Discounts & Orders',
     'Trace quotation revisions, discounts, and booked order realization in one commercial view.',
     'Quotations & Orders',
     quotationColumns,
@@ -305,11 +456,17 @@ export const MERGED_REPORT_CONFIGS = {
           (firstQuotedValue > 0 && finalQuotedValue !== undefined
             ? ((firstQuotedValue - finalQuotedValue) / firstQuotedValue) * 100
             : undefined);
-        const verdict = findValue(discount, ['marginConcessionVerdict', 'marginVerdict', 'concessionVerdict']);
         const marginVariance =
           firstQuotedValue !== undefined && finalQuotedValue !== undefined
             ? firstQuotedValue - finalQuotedValue
             : undefined;
+        const marginConcessionVerdict =
+          findValue(discount, ['marginConcessionVerdict', 'marginVerdict', 'concessionVerdict']) ||
+          (discountPercent > 20
+            ? 'Heavy Discount'
+            : discountPercent > 0
+              ? 'Moderate Discount'
+              : 'Clean Realization');
         return {
           ...row,
           ...(discount ? {
@@ -338,16 +495,24 @@ export const MERGED_REPORT_CONFIGS = {
           orderWon: order ? 'Yes' : 'No',
           bookedOrderNo: findValue(order, ['orderConfirmationNo']),
           orderValue: findNumber(order, ['totalAmount', 'orderValue']),
-          marginConcessionVerdict: verdict,
+          marginConcessionVerdict,
           marginVariance,
         };
       });
     },
-    ['ADMIN', 'MANAGER', 'USER']
+    ['ADMIN', 'MANAGER', 'USER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Quotation Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'search', key: 'Search', placeholder: 'Search quote, client, order no...' },
+      { type: 'select', key: 'OrderWon', label: 'Order Won?', options: [{ value: '', label: 'All' }, { value: 'Yes', label: 'Yes' }, { value: 'No', label: 'No' }] },
+      { type: 'select', key: 'ConcessionVerdict', label: 'Verdict', options: [{ value: '', label: 'All' }, { value: 'Heavy Discount', label: 'Heavy Discount' }, { value: 'Moderate Discount', label: 'Moderate Discount' }, { value: 'Clean Realization', label: 'Clean Realization' }] },
+    ]
   ),
 
   'project-progress-profitability': makeReport(
-    'Project Progress & Profitability',
+    'Project Status & Costing',
     'Combine project milestones and delivery progress with budget, actual cost, and margin.',
     'Projects',
     projectColumns,
@@ -389,13 +554,26 @@ export const MERGED_REPORT_CONFIGS = {
             budgetedCost > 0 && costOverrun !== undefined
               ? (costOverrun / budgetedCost) * 100
               : undefined,
+          status: findValue(project, ['status']),
         };
       });
+    },
+    ['ADMIN', 'MANAGER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
+      { type: 'search', key: 'Search', placeholder: 'Search project code, client, phase...' },
+      { type: 'boolean', key: 'OverdueOnly', label: 'Delayed Projects Only' },
+      { type: 'boolean', key: 'OverBudgetOnly', label: 'Over Budget Only' },
+    ],
+    {
+      sourceFilterKeys: {
+        costs: ['FromDate', 'ToDate'],
+      },
     }
   ),
 
   'dispatch-manufacturing-risk': makeReport(
-    'Dispatch Schedule & Manufacturing Risk',
+    'Pending Dispatch & Delays',
     'Track promised delivery dates against shop-floor progress and milestone delays.',
     'Quotations & Orders',
     dispatchColumns,
@@ -435,11 +613,22 @@ export const MERGED_REPORT_CONFIGS = {
         };
       });
     },
-    ['ADMIN', 'MANAGER']
+    ['ADMIN', 'MANAGER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Delivery Date Range' },
+      { type: 'search', key: 'Search', placeholder: 'Search order no, client, phase...' },
+      { type: 'select', key: 'DispatchUrgency', label: 'Urgency Bucket', options: [{ value: '', label: 'All' }, { value: 'Overdue', label: 'Overdue' }, { value: 'Due <=3d', label: 'Due <=3d' }, { value: 'Due This Week', label: 'Due This Week' }, { value: 'On Track', label: 'On Track' }] },
+      { type: 'boolean', key: 'OverdueOnly', label: 'Overdue Only' },
+    ],
+    {
+      sourceFilterKeys: {
+        deliveries: ['FromDate', 'ToDate'],
+      },
+    }
   ),
 
   'customer-360-commercial-master': makeReport(
-    'Customer 360° Commercial Master',
+    'Client Summary & Revenue',
     'Unify client compliance and contact details with inquiry, quotation, order, and revenue metrics.',
     'Master Directories',
     customerColumns,
@@ -476,11 +665,24 @@ export const MERGED_REPORT_CONFIGS = {
         };
       });
     },
-    ['ADMIN', 'MANAGER', 'USER']
+    ['ADMIN', 'MANAGER', 'USER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Business Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'search', key: 'Search', placeholder: 'Search client code, company, GST...' },
+      { type: 'boolean', key: 'MissingGst', label: 'Missing GST' },
+      { type: 'boolean', key: 'WithOrdersOnly', label: 'With Orders Won Only' },
+    ],
+    {
+      sourceFilterKeys: {
+        business: ['FromDate', 'ToDate', 'FinancialYearId', 'Month'],
+      },
+    }
   ),
 
   'approvals-governance-audit': makeReport(
-    'Approvals & Governance Audit',
+    'Approval Queue & History',
     'Review pending approval actions alongside decisions, approvers, comments, and turnaround.',
     'Approvals & Governance',
     approvalColumns,
@@ -542,11 +744,24 @@ export const MERGED_REPORT_CONFIGS = {
       });
       return rows;
     },
-    ['ADMIN', 'MANAGER', 'USER']
+    ['ADMIN', 'MANAGER', 'USER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Action Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'search', key: 'Search', placeholder: 'Search module, doc no, approver...' },
+      { type: 'select', key: 'QueueStatus', label: 'Queue Status', options: [{ value: '', label: 'All' }, { value: 'Pending', label: 'Pending' }, { value: 'Completed', label: 'Completed' }] },
+      { type: 'select', key: 'SlaStatus', label: 'SLA Status', options: [{ value: '', label: 'All' }, { value: 'Breached (>24h)', label: 'Breached (>24h)' }, { value: 'Within SLA', label: 'Within SLA' }] },
+    ],
+    {
+      sourceFilterKeys: {
+        history: ['FromDate', 'ToDate', 'FinancialYearId', 'Month'],
+      },
+    }
   ),
 
   'inquiry-deal-pipeline': makeReport(
-    'Inquiry & Deal Pipeline',
+    'Inquiries & Active Deals',
     'Connect incoming inquiries with active deal values, negotiation status, and ownership.',
     'Sales & CRM',
     [
@@ -617,11 +832,18 @@ export const MERGED_REPORT_CONFIGS = {
       });
       return rows;
     },
-    ['ADMIN', 'MANAGER', 'USER']
+    ['ADMIN', 'MANAGER', 'USER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'search', key: 'Search', placeholder: 'Search inquiry, deal no, client...' },
+      { type: 'select', key: 'DealLinked', label: 'Deal Stage', options: [{ value: '', label: 'All' }, { value: 'Has Deal', label: 'Has Deal' }, { value: 'No Deal Yet', label: 'No Deal Yet' }] },
+    ]
   ),
 
   'sales-funnel-lead-channel': makeReport(
-    'Sales Funnel & Lead Channel',
+    'Sales Funnel & Lead Sources',
     'Compare conversion volume and value across funnel stages and lead acquisition channels.',
     'Sales & CRM',
     [
@@ -656,11 +878,19 @@ export const MERGED_REPORT_CONFIGS = {
           conversionPercent: findNumber(row, ['conversionPercent']),
         })),
       ];
-    }
+    },
+    ['ADMIN', 'MANAGER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'select', key: 'ReportType', label: 'View', options: [{ value: '', label: 'All' }, { value: 'Funnel', label: 'Funnel' }, { value: 'Lead Channel', label: 'Lead Channel' }] },
+      { type: 'search', key: 'Search', placeholder: 'Search stage or lead channel...' },
+    ]
   ),
 
   'product-portfolio-sales': makeReport(
-    'Product Portfolio & Sales',
+    'Products & Sales Summary',
     'Join live product specifications and catalog status to ordered quantities and sales.',
     'Quotations & Orders',
     [
@@ -715,11 +945,24 @@ export const MERGED_REPORT_CONFIGS = {
       });
       return rows;
     },
-    ['ADMIN', 'MANAGER', 'USER']
+    ['ADMIN', 'MANAGER', 'USER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Sales Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'search', key: 'Search', placeholder: 'Search product code, name, category...' },
+      { type: 'select', key: 'CatalogStatus', label: 'Catalog Status', options: [{ value: '', label: 'All' }, { value: 'Active', label: 'Active' }, { value: 'Inactive', label: 'Inactive' }] },
+      { type: 'boolean', key: 'HasSalesOnly', label: 'With Orders Only' },
+    ],
+    {
+      sourceFilterKeys: {
+        sales: ['FromDate', 'ToDate', 'FinancialYearId', 'Month'],
+      },
+    }
   ),
 
   'sales-leadership-pipeline': makeReport(
-    'Sales Leadership & Pipeline',
+    'Salesperson Performance',
     'Consolidate salesperson outcomes with the value and count of their active pipeline deals.',
     'People & Scorecards',
     [
@@ -768,14 +1011,100 @@ export const MERGED_REPORT_CONFIGS = {
           aov,
         };
       });
-    }
+    },
+    ['ADMIN', 'MANAGER'],
+    [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'search', key: 'Search', placeholder: 'Search salesperson...' },
+    ]
   ),
 };
 
-export const MERGED_REPORT_CARDS = Object.entries(MERGED_REPORT_CONFIGS).map(([id, config]) => ({
-  id,
-  title: config.title,
-  description: config.subtitle,
-  area: config.area,
-  roles: config.roles,
-}));
+const HIDDEN_MERGED_IDS = new Set([
+  'follow-up-pipeline-outcome',
+  'sales-funnel-lead-channel',
+  'approvals-governance-audit',
+]);
+
+const STANDALONE_HUB_CARDS = [
+  {
+    id: 'sales-funnel',
+    path: '/reports/sales-funnel',
+    title: 'Sales Funnel',
+    description: 'Conversion stages and deal pipeline velocity from inquiry to won order.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'lead-source-performance',
+    path: '/reports/lead-source-performance',
+    title: 'Lead Channel ROI',
+    description: 'Effectiveness and conversion rates across different marketing and inquiry channels.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'pending-follow-up',
+    path: '/reports/pending-follow-up',
+    title: 'Follow-up Tracker',
+    description: 'Ageing and upcoming client follow-ups across inquiries and active negotiations.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER', 'USER'],
+  },
+  {
+    id: 'lost-business',
+    path: '/reports/lost-business',
+    title: 'Loss Reason Analysis',
+    description: 'Dropped inquiries and lost negotiations with categorized loss reasons.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'tax-summary',
+    path: '/reports/tax-summary',
+    title: 'GST & Tax Summary',
+    description: 'Taxable supplies, CGST, SGST, IGST breakdown across commercial invoices and orders.',
+    area: 'Quotations & Orders',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'pending-approvals',
+    path: '/reports/pending-approvals',
+    title: 'Pending Approvals',
+    description: 'Pending approval requests and work-queue items with who holds them and days pending.',
+    area: 'Approvals & Governance',
+    roles: ['ADMIN', 'MANAGER', 'USER'],
+  },
+  {
+    id: 'approval-history',
+    path: '/reports/approval-history',
+    title: 'Approval History & Turnaround',
+    description: 'Audit log of approval decisions, turnaround times, approvers, and decision comments.',
+    area: 'Approvals & Governance',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'vendor-compliance',
+    path: '/reports/vendor-compliance',
+    title: 'Vendor KYC & Compliance',
+    description: 'Vendor qualification status, PAN/GST compliance, and bank account verification.',
+    area: 'Master Directories',
+    roles: ['ADMIN', 'MANAGER', 'PROCUREMENT'],
+  },
+];
+
+export const MERGED_REPORT_CARDS = [
+  ...Object.entries(MERGED_REPORT_CONFIGS)
+    .filter(([id]) => !HIDDEN_MERGED_IDS.has(id))
+    .map(([id, config]) => ({
+      id,
+      path: `/reports/merged/${id}`,
+      title: config.title,
+      description: config.subtitle,
+      area: config.area,
+      roles: config.roles,
+    })),
+  ...STANDALONE_HUB_CARDS,
+];
