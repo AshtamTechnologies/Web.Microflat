@@ -10,17 +10,7 @@ import {
   ArrowLeft,
   RefreshCw,
   AlertCircle,
-  BarChart2,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
 
 import { PageHeader, Button, Card } from '../../components/ui';
 import { IconChartBar } from '../../constants/icons';
@@ -29,6 +19,7 @@ import {
   ReportSummaryCards,
   ReportTable,
   ReportExportButton,
+  ReportChartSection,
 } from '../../components/reports';
 import { REPORT_CONFIGS } from './reportConfigs';
 import { MERGED_REPORT_CONFIGS } from './mergedReportConfigs';
@@ -153,24 +144,28 @@ export default function ReportViewPage() {
     setPageNumber(newPage);
   };
 
-  // Safely extract table items, totalCount, and KPI summaries
-  const { tableData, totalCount, summaryData } = useMemo(() => {
-    if (!rawResponse) return { tableData: [], totalCount: 0, summaryData: null };
+  // Safely extract allRows, paginated tableData, totalCount, and KPI summaries
+  const { allRows, tableData, totalCount, summaryData } = useMemo(() => {
+    if (!rawResponse) return { allRows: [], tableData: [], totalCount: 0, summaryData: null };
 
+    let fullRows = [];
     let items = [];
     let total = 0;
     let summary = null;
 
     if (Array.isArray(rawResponse)) {
+      fullRows = rawResponse;
       total = rawResponse.length;
       items = config?.clientSidePagination
         ? rawResponse.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)
         : rawResponse;
     } else if (rawResponse.items) {
       if (Array.isArray(rawResponse.items)) {
+        fullRows = rawResponse.items;
         items = rawResponse.items;
         total = rawResponse.totalCount ?? rawResponse.items.length;
       } else if (rawResponse.items.items && Array.isArray(rawResponse.items.items)) {
+        fullRows = rawResponse.items.items;
         items = rawResponse.items.items;
         total = rawResponse.items.totalCount ?? rawResponse.items.items.length;
       }
@@ -182,7 +177,7 @@ export default function ReportViewPage() {
       items = [];
     }
 
-    return { tableData: items, totalCount: total, summaryData: summary };
+    return { allRows: fullRows, tableData: items, totalCount: total, summaryData: summary };
   }, [rawResponse, config, pageNumber, pageSize]);
 
   // Determine active columns (from config or derived)
@@ -196,10 +191,24 @@ export default function ReportViewPage() {
     return config?.exportColumns || columns;
   }, [config, columns]);
 
-  // Chart data extraction (for visual reports like sales-funnel, lead-source, or scorecard)
-  const chartData = useMemo(() => {
-    if (!config?.hasChart || !Array.isArray(tableData) || tableData.length === 0) return null;
-    return tableData.map((row) => {
+  // Chart config & data extraction (supports merged config.chart and legacy config.hasChart)
+  const { chartSpec, chartData } = useMemo(() => {
+    if (!Array.isArray(allRows) || allRows.length === 0) {
+      return { chartSpec: null, chartData: null };
+    }
+
+    if (config?.chart && typeof config.chart.buildData === 'function') {
+      return {
+        chartSpec: config.chart,
+        chartData: config.chart.buildData(allRows),
+      };
+    }
+
+    if (!config?.hasChart) {
+      return { chartSpec: null, chartData: null };
+    }
+
+    const mapped = allRows.map((row) => {
       const name =
         (config.chartNameKey && row[config.chartNameKey]) ||
         row.userName ||
@@ -227,7 +236,16 @@ export default function ReportViewPage() {
         count,
       };
     });
-  }, [config, tableData]);
+
+    return {
+      chartSpec: {
+        type: 'bar',
+        title: config?.chartTitle || 'Visual Metric Breakdown',
+        valueFormat: 'currency',
+      },
+      chartData: mapped,
+    };
+  }, [config, allRows]);
 
   // Fetch full dataset for export (all pages)
   const handleExportAll = useCallback(async () => {
@@ -259,31 +277,31 @@ export default function ReportViewPage() {
 
   return (
     <div className="w-full space-y-6 pb-12">
-      {/* Page Header with Export CSV / Excel Button */}
+      {/* Page Header */}
       <PageHeader
         title={reportTitle}
         subtitle={config?.subtitle || 'Detailed analytical reporting breakdown.'}
         icon={<IconChartBar size={24} className="text-primary" />}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate('/reports')}
-              icon={<ArrowLeft size={16} />}
-            >
-              Back to Reports
-            </Button>
-            <ReportExportButton
-              data={tableData}
-              columns={exportColumns}
-              filename={`${slug}-report`}
-              disabled={isLoading || tableData.length === 0}
-              onExportAll={handleExportAll}
-            />
-          </div>
-        }
       />
+
+      {/* Action Bar: Back to Reports (left) aligned with Export Excel (right) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => navigate('/reports')}
+          icon={<ArrowLeft size={16} />}
+        >
+          Back to Reports
+        </Button>
+        <ReportExportButton
+          data={tableData}
+          columns={exportColumns}
+          filename={`${slug}-report`}
+          disabled={isLoading || tableData.length === 0}
+          onExportAll={handleExportAll}
+        />
+      </div>
 
       {/* Date & Time Filter Bar */}
       {config?.filters && config.filters.length > 0 && (
@@ -301,31 +319,9 @@ export default function ReportViewPage() {
         <ReportSummaryCards summary={summaryData} isLoading={isLoading} />
       )}
 
-      {/* Visual Chart View (for Funnel & Scorecards) */}
-      {config?.hasChart && chartData && chartData.length > 0 && !isLoading && (
-        <Card padding="md" className="border border-border bg-card shadow-2xs">
-          <div className="flex items-center gap-2 mb-4">
-            <BarChart2 size={16} className="text-primary" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-heading">
-              {config?.chartTitle || 'Visual Metric Breakdown'}
-            </h4>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip
-                  formatter={(val) =>
-                    typeof val === 'number' ? `₹${val.toLocaleString('en-IN')}` : val
-                  }
-                />
-                <Bar dataKey="value" fill="currentColor" className="text-primary" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
+      {/* Visual Chart View */}
+      {chartSpec && chartData && !isLoading && (
+        <ReportChartSection chart={chartSpec} data={chartData} />
       )}
 
       {/* Error State with Retry Button */}

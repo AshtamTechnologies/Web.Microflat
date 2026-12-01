@@ -38,16 +38,35 @@ function resolveBadgeVariant(value, column, row) {
 
   const normalized = String(value).trim().toLowerCase();
 
-  if (['active', 'approved', 'won', 'completed', 'verified', 'delivered', 'open'].includes(normalized)) {
+  if (
+    [
+      'active', 'approved', 'won', 'completed', 'verified', 'delivered', 'open',
+      'yes', 'clean realization', 'on track', 'within sla', 'on schedule', 'normal',
+    ].includes(normalized) ||
+    normalized.startsWith('normal (')
+  ) {
     return 'active';
   }
-  if (['pending', 'draft', 'in negotiation', 'scheduled', 'under review'].includes(normalized)) {
+  if (
+    [
+      'pending', 'draft', 'in negotiation', 'scheduled', 'under review',
+      'moderate', 'moderate discount', 'due <=3d', 'due this week', 'manufacturing delay', 'urgent (<=3d)',
+    ].includes(normalized) ||
+    normalized.startsWith('moderate (')
+  ) {
     return 'pending';
   }
-  if (['rejected', 'lost', 'cancelled', 'inactive', 'overdue', 'expired', 'failed'].includes(normalized)) {
+  if (
+    [
+      'rejected', 'lost', 'cancelled', 'inactive', 'overdue', 'expired', 'failed',
+      'no', 'critical', 'heavy discount',
+    ].includes(normalized) ||
+    normalized.startsWith('critical (') ||
+    normalized.startsWith('breached')
+  ) {
     return 'rejected';
   }
-  if (['info', 'sent', 'in progress'].includes(normalized)) {
+  if (['info', 'sent', 'in progress', 'funnel', 'lead channel'].includes(normalized)) {
     return 'info';
   }
   return 'neutral';
@@ -244,8 +263,9 @@ export default function ReportTable({
     // 2. Discover any additional properties returned by the backend API
     const skipKeys = new Set([
       'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
+      'projectId', 'dealId', 'inquiryId', 'quotationId', 'orderId', 'userId', 'companyId',
       'initiatedBy', 'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
-      'actionedBy', 'actionedOnBehalfOf', '__actions', 'actions'
+      'actionedBy', 'actionedOnBehalfOf', '__actions', 'actions', '_sourceParams',
     ]);
 
     Object.keys(viewRow).forEach((key) => {
@@ -262,10 +282,19 @@ export default function ReportTable({
         if (raw !== null && raw !== undefined && raw !== '') {
           if (typeof raw === 'number') {
             const k = key.toLowerCase();
-            if (k.includes('value') || k.includes('amount') || k.includes('cost') || k.includes('price') || k.includes('revenue') || k.includes('rate')) {
-              rendered = `₹${raw.toLocaleString('en-IN')}`;
-            } else if (k.includes('percent')) {
+            if (k.includes('percent')) {
               rendered = `${raw}%`;
+            } else if (
+              k.includes('value') ||
+              k.includes('amount') ||
+              k.includes('cost') ||
+              k.includes('price') ||
+              k.includes('revenue') ||
+              k.includes('rate') ||
+              k.includes('margin') ||
+              k.includes('variance')
+            ) {
+              rendered = `₹${raw.toLocaleString('en-IN')}`;
             } else {
               rendered = raw.toLocaleString('en-IN');
             }
@@ -275,6 +304,12 @@ export default function ReportTable({
             const k = key.toLowerCase();
             if (k.includes('date') || k.endsWith('on')) {
               rendered = formatDate(raw);
+            } else if (k.includes('status')) {
+              rendered = (
+                <Badge variant={resolveBadgeVariant(raw, { key }, viewRow)} size="sm">
+                  {raw}
+                </Badge>
+              );
             } else {
               rendered = raw;
             }
