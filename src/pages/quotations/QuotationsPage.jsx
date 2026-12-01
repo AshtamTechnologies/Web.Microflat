@@ -5,7 +5,7 @@
  */
 
 import { useState, useMemo, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   useReactTable,
   getCoreRowModel,
@@ -28,6 +28,7 @@ import {
   TableToolbar,
   Badge,
   SearchableSelect,
+  DatePicker,
 } from '../../components/ui';
 import { useQuotationsContext } from '../../context/QuotationsContext';
 import { triggerPdfDownload } from '../../utils/fileHelpers';
@@ -38,15 +39,42 @@ const columnHelper = createColumnHelper();
 
 export default function QuotationsPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { quotations = [], refreshQuotations, fetchLookups, lookups, isLoading } = useQuotationsContext();
-
-  useEffect(() => {
-    refreshQuotations?.();
-    fetchLookups?.();
-  }, [refreshQuotations, fetchLookups]);
 
   const [activeFilter, setActiveFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [fromDate, setFromDate] = useState(() => searchParams.get('fromDate') || '');
+  const [toDate, setToDate] = useState(() => searchParams.get('toDate') || '');
+
+  useEffect(() => {
+    const urlFrom = searchParams.get('fromDate');
+    const urlTo = searchParams.get('toDate');
+    if (urlFrom !== null) setFromDate(urlFrom);
+    if (urlTo !== null) setToDate(urlTo);
+  }, [searchParams]);
+
+  useEffect(() => {
+    fetchLookups?.();
+  }, [fetchLookups]);
+
+  useEffect(() => {
+    const params = {};
+    if (fromDate) params.fromDate = fromDate;
+    if (toDate) params.toDate = toDate;
+    refreshQuotations?.(params);
+  }, [fromDate, toDate, refreshQuotations]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || activeFilter !== 'All' || fromDate || toDate
+  );
+
+  function handleResetFilters() {
+    setSearchQuery('');
+    setActiveFilter('All');
+    setFromDate('');
+    setToDate('');
+  }
   const statusFilterOptions = useMemo(() => {
     const apiStatuses = Array.isArray(lookups?.statuses) ? lookups.statuses : [];
     return [
@@ -299,12 +327,14 @@ export default function QuotationsPage() {
         }
       />
 
-      {/* Table Toolbar with Search and Status Filter */}
+      {/* Table Toolbar with Search, Status and Date Filters */}
       <TableToolbar
         searchPlaceholder="Search quotation no, client, inquiry, contact..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         totalCount={filteredData.length}
+        hasActiveFilters={hasActiveFilters}
+        onReset={handleResetFilters}
       >
         <div className="w-full sm:w-48">
           <SearchableSelect
@@ -314,6 +344,24 @@ export default function QuotationsPage() {
             options={statusFilterOptions}
             value={activeFilter}
             onChange={(e) => setActiveFilter(e.target.value)}
+          />
+        </div>
+
+        <div className="w-full sm:w-36">
+          <DatePicker
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            max={toDate || undefined}
+            placeholder="From Date"
+          />
+        </div>
+
+        <div className="w-full sm:w-36">
+          <DatePicker
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            min={fromDate || undefined}
+            placeholder="To Date"
           />
         </div>
       </TableToolbar>

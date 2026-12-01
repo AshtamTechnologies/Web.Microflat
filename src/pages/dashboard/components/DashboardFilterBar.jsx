@@ -1,54 +1,23 @@
 /**
- * DashboardFilterBar.jsx — Responsive Filter Toolbar for the Main Dashboard.
+ * DashboardFilterBar.jsx — Period filter for the Dashboard.
  *
- * Dynamically loads Financial Years from financialYearService.
- * Emits filter changes { datePreset, fromDate, toDate, financialYearId } to parent.
+ * One "Period" dropdown: quick ranges, financial years (from Financial Year Setup) and a custom range.
+ * Always emits { datePreset, fromDate, toDate } — the dates are the single source of truth.
  */
 
-import React, { useState, useEffect } from 'react';
-import { Select, Button, IconButton } from '../../../components/ui';
-import { IconCalendar, IconRefresh, IconClock } from '../../../constants/icons';
+import { useState, useEffect, useMemo } from 'react';
+import { Select, Button, DatePicker } from '../../../components/ui';
+import { IconRefresh, IconClock, IconCalendar } from '../../../constants/icons';
 import { financialYearService } from '../../../services';
-
-export const DATE_PRESETS = [
-  { value: 'THIS_MONTH', label: 'This Month' },
-  { value: 'THIS_QUARTER', label: 'This Quarter' },
-  { value: 'THIS_YEAR', label: 'Current Financial Year' },
-  { value: 'ALL', label: 'All Time' },
-];
-
-/**
- * Calculates start and end dates from a preset key.
- */
-export function getDatesFromPreset(preset) {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth(); // 0-based
-
-  switch (preset) {
-    case 'THIS_MONTH': {
-      const from = new Date(year, month, 1).toISOString().split('T')[0];
-      const to = now.toISOString().split('T')[0];
-      return { fromDate: from, toDate: to };
-    }
-    case 'THIS_QUARTER': {
-      const qMonth = Math.floor(month / 3) * 3;
-      const from = new Date(year, qMonth, 1).toISOString().split('T')[0];
-      const to = now.toISOString().split('T')[0];
-      return { fromDate: from, toDate: to };
-    }
-    case 'THIS_YEAR': {
-      // Indian Financial Year: April 1 to March 31
-      const fyStartYear = month >= 3 ? year : year - 1;
-      const from = `${fyStartYear}-04-01`;
-      const to = now.toISOString().split('T')[0];
-      return { fromDate: from, toDate: to };
-    }
-    case 'ALL':
-    default:
-      return { fromDate: undefined, toDate: undefined };
-  }
-}
+import { formatDate } from '../../../utils/dateUtils';
+import {
+  QUICK_PRESETS,
+  CUSTOM_PRESET,
+  DEFAULT_PRESET,
+  FY_PRESET_PREFIX,
+  getDatesFromPreset,
+  toLocalISO,
+} from '../utils/dashboardFormatters';
 
 export default function DashboardFilterBar({
   filters,
@@ -59,22 +28,16 @@ export default function DashboardFilterBar({
   className = '',
 }) {
   const [financialYears, setFinancialYears] = useState([]);
-  const [isLoadingYears, setIsLoadingYears] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     async function loadYears() {
-      setIsLoadingYears(true);
       try {
         const res = await financialYearService.listFinancialYears();
         const items = Array.isArray(res) ? res : res?.items || [];
-        if (isMounted) {
-          setFinancialYears(items);
-        }
+        if (isMounted) setFinancialYears(items);
       } catch (err) {
         console.warn('Failed to fetch financial years for dashboard:', err);
-      } finally {
-        if (isMounted) setIsLoadingYears(false);
       }
     }
     loadYears();
@@ -83,87 +46,143 @@ export default function DashboardFilterBar({
     };
   }, []);
 
-  const fyOptions = [
-    { value: '', label: 'All Financial Years' },
-    ...financialYears.map((fy) => ({
-      value: String(fy.id || fy.financialYearId),
-      label: fy.name || fy.yearName || fy.code || `FY ${fy.id}`,
-    })),
-  ];
+  const periodOptions = useMemo(
+    () => [
+      ...QUICK_PRESETS,
+      ...financialYears
+        .filter((fy) => fy.startDate && fy.endDate)
+        .map((fy) => ({
+          value: `${FY_PRESET_PREFIX}${fy.id ?? fy.financialYearId}`,
+          label: `Financial Year ${fy.fyCode || fy.code || fy.id}${fy.isCurrent ? ' (current)' : ''}`,
+        })),
+      CUSTOM_PRESET,
+    ],
+    [financialYears]
+  );
+
+  const preset = filters.datePreset || DEFAULT_PRESET;
+  const isCustom = preset === CUSTOM_PRESET.value;
+  const today = toLocalISO(new Date());
 
   function handlePresetChange(e) {
-    const preset = e.target.value;
-    const { fromDate, toDate } = getDatesFromPreset(preset);
-    onChange({
-      ...filters,
-      datePreset: preset,
-      fromDate,
-      toDate,
-    });
+    const next = e.target.value;
+    if (next === CUSTOM_PRESET.value) {
+      // Keep the dates currently shown so the user can adjust them
+      onChange({ ...filters, datePreset: next });
+      return;
+    }
+    const { fromDate, toDate } = getDatesFromPreset(next, financialYears);
+    onChange({ ...filters, datePreset: next, fromDate, toDate });
   }
 
-  function handleFyChange(e) {
-    onChange({
-      ...filters,
-      financialYearId: e.target.value || undefined,
-    });
+  function handleCustomDate(field, e) {
+    const val = e?.target?.value !== undefined ? e.target.value : e;
+    onChange({ ...filters, datePreset: CUSTOM_PRESET.value, [field]: val || undefined });
   }
+
+  function handleReset() {
+    const { fromDate, toDate } = getDatesFromPreset(DEFAULT_PRESET);
+    onChange({ ...filters, datePreset: DEFAULT_PRESET, fromDate, toDate });
+  }
+
+  const isDefault = preset === DEFAULT_PRESET;
+
+  const rangeText =
+    filters.fromDate || filters.toDate
+      ? `${filters.fromDate ? formatDate(filters.fromDate) : 'Start'} – ${
+          filters.toDate ? formatDate(filters.toDate) : 'Today'
+        }`
+      : 'All dates';
 
   return (
     <div
-      className={`bg-surface/80 backdrop-blur-xs border border-border/70 rounded-2xl p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs ${className}`}
+      className={`bg-surface/80 backdrop-blur-xs border border-border/70 rounded-2xl p-3 sm:p-3.5 space-y-2.5 shadow-2xs ${className}`}
     >
-      {/* Left Filters Group */}
-      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 flex-1 min-w-[280px]">
-        {/* Date Preset Selector */}
-        <div className="w-44 sm:w-48 shrink-0">
-          <Select
-            value={filters.datePreset || 'THIS_YEAR'}
-            onChange={handlePresetChange}
-            options={DATE_PRESETS}
-            className="w-full text-xs"
-            aria-label="Filter Date Range Preset"
-          />
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Left: Period controls */}
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 flex-1 min-w-[280px]">
+          <span className="text-xs font-semibold text-text-muted uppercase tracking-wide">Period:</span>
 
-        {/* Financial Year Selector */}
-        <div className="w-44 sm:w-48 shrink-0">
-          <Select
-            value={filters.financialYearId || ''}
-            onChange={handleFyChange}
-            options={fyOptions}
-            disabled={isLoadingYears}
-            className="w-full text-xs"
-            aria-label="Filter Financial Year"
-          />
-        </div>
-      </div>
+          <div className="w-52 shrink-0">
+            <Select
+              value={preset}
+              onChange={handlePresetChange}
+              options={periodOptions}
+              className="w-full text-xs"
+              aria-label="Choose the period to show"
+            />
+          </div>
 
-      {/* Right Action & Timestamp Group */}
-      <div className="flex items-center gap-3 shrink-0 ml-auto">
-        {lastUpdated && (
-          <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] text-text-muted font-mono">
-            <IconClock size={12} className="text-text-muted/70" />
-            <span>Updated {lastUpdated}</span>
+          {isCustom && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-40">
+                <DatePicker
+                  value={filters.fromDate || ''}
+                  onChange={(e) => handleCustomDate('fromDate', e)}
+                  max={filters.toDate || today}
+                  placeholder="From date"
+                />
+              </div>
+              <span className="text-xs text-text-muted">to</span>
+              <div className="w-40">
+                <DatePicker
+                  value={filters.toDate || ''}
+                  onChange={(e) => handleCustomDate('toDate', e)}
+                  min={filters.fromDate || undefined}
+                  max={today}
+                  placeholder="To date"
+                />
+              </div>
+            </div>
+          )}
+
+          <span className="inline-flex items-center gap-1.5 text-xs text-text-muted font-mono">
+            <IconCalendar size={13} className="text-text-muted/70" aria-hidden="true" />
+            <span>{rangeText}</span>
           </span>
-        )}
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onRefresh}
-          disabled={isRefreshing}
-          className="gap-1.5 text-xs font-medium cursor-pointer"
-          title="Refresh Dashboard Data"
-        >
-          <IconRefresh
-            size={13}
-            className={isRefreshing ? 'animate-spin text-primary' : ''}
-            aria-hidden="true"
-          />
-          <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
-        </Button>
+          {!isDefault && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="text-xs font-medium text-primary hover:underline cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        {/* Right: Refresh & last updated */}
+        <div className="flex items-center gap-3 shrink-0 ml-auto">
+          {lastUpdated && (
+            <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] text-text-muted font-mono">
+              <IconClock size={12} className="text-text-muted/70" />
+              <span>Last updated {lastUpdated}</span>
+            </span>
+          )}
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            className="gap-1.5 text-xs font-medium cursor-pointer"
+            title="Reload the latest numbers"
+          >
+            <IconRefresh
+              size={13}
+              className={isRefreshing ? 'animate-spin text-primary' : ''}
+              aria-hidden="true"
+            />
+            <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
+          </Button>
+        </div>
       </div>
+
+      <p className="text-[11px] text-text-muted">
+        Cards marked <strong className="font-semibold text-heading">Current status</strong> show today&apos;s
+        numbers and do not change with the period.
+      </p>
     </div>
   );
 }

@@ -2,7 +2,7 @@
  * ApprovalDonutChart.jsx — Interactive Donut Chart for Approvals & Governance.
  */
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   ResponsiveContainer,
   PieChart,

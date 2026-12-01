@@ -9,7 +9,6 @@
  *   - Action-ready Pending Items Table
  */
 
-import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import MetricCard from '../MetricCard';
 import ChartCard from '../ChartCard';
@@ -22,18 +21,14 @@ import {
   IconApproval,
   IconVendor,
   IconChevronRight,
-  IconClock,
-  IconWarning,
 } from '../../../../constants/icons';
-import { formatCompactINR, formatFullINR } from '../../utils/dashboardFormatters';
+import { formatCompactINR, daysWaiting } from '../../utils/dashboardFormatters';
 import { Badge } from '../../../../components/ui';
 
 export default function OverviewTab({
   funnelData = [],
   orderBookData = [],
   quotationsData = [],
-  inquirySummary = {},
-  inquiriesList = [],
   dealsList = [],
   approvalSummary = {},
   vendorSummary = {},
@@ -43,15 +38,20 @@ export default function OverviewTab({
 }) {
   const navigate = useNavigate();
 
-  // 1. Calculate Executive KPI figures dynamically
+  // 1. Calculate Executive KPI figures dynamically (only sum stages that carry commercial value)
   const quotesTotalValue = quotationsData.reduce((acc, curr) => acc + (Number(curr.totalAmount) || 0), 0);
-  const dealsTotalValue = dealsList.reduce((acc, curr) => acc + (Number(curr.expectedValue || curr.dealValue || curr.negotiatedValue) || 0), 0);
-  const funnelPipelineValue = funnelData.reduce(
-    (acc, curr) => (!curr.stage?.toLowerCase().includes('won') && !curr.stage?.toLowerCase().includes('order') ? acc + (Number(curr.value) || 0) : acc),
+  const dealsTotalValue = dealsList.reduce(
+    (acc, curr) => acc + (Number(curr.negotiatedValue ?? curr.expectedValue ?? curr.dealValue) || 0),
     0
   );
+  const funnelPipelineValue = funnelData.reduce((acc, curr) => {
+    const stageLower = String(curr.stage || '').toLowerCase();
+    const isWon = stageLower.includes('won') || stageLower.includes('order');
+    const isInquiry = stageLower.includes('inquir');
+    if (isWon || isInquiry || curr.hasAmount === false) return acc;
+    return acc + (Number(curr.value) || 0);
+  }, 0);
   const totalPipelineValue = funnelPipelineValue > 0 ? funnelPipelineValue : (quotesTotalValue + dealsTotalValue);
-  const totalInquiriesCount = inquirySummary.total || inquirySummary.active || inquiriesList.length || 0;
 
   const totalOrderRevenue = orderBookData.reduce(
     (acc, curr) => acc + (Number(curr.totalAmount) || 0),
@@ -76,36 +76,41 @@ export default function OverviewTab({
     if (rawDate) {
       const d = new Date(rawDate);
       if (!isNaN(d.getTime())) {
-        const key = d.toLocaleString('en-IN', { month: 'short' });
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         if (!monthlyRevenueMap[key]) {
-          monthlyRevenueMap[key] = { month: key, value: 0, orderCount: 0 };
+          monthlyRevenueMap[key] = {
+            sortKey: key,
+            month: d.toLocaleString('en-IN', { month: 'short', year: 'numeric' }),
+            value: 0,
+            orderCount: 0,
+          };
         }
         monthlyRevenueMap[key].value += Number(order.totalAmount) || 0;
         monthlyRevenueMap[key].orderCount += 1;
       }
     }
   });
-  const trendData = Object.values(monthlyRevenueMap);
+  const trendData = Object.values(monthlyRevenueMap).sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 
   // 3. Prepare Approval Donut data dynamically
   const approvalDonutData = [
     {
-      name: 'PR Approvals',
+      name: 'Purchase Requisitions',
       value: Number(approvalSummary.prPending || approvalSummary.purchaseRequisitionPending) || 0,
       color: '#0076BA', // brand500
     },
     {
-      name: 'Vendor Approvals',
+      name: 'Vendors',
       value: Number(approvalSummary.vendorPending) || 0,
       color: '#16A34A', // success
     },
     {
-      name: 'Quotation Approvals',
+      name: 'Quotations',
       value: Number(approvalSummary.quotationPending) || 0,
       color: '#D97706', // warning
     },
     {
-      name: 'Other Approvals',
+      name: 'Other',
       value: Number(approvalSummary.otherPending) || 0,
       color: '#64748B', // gray500
     },
@@ -123,7 +128,7 @@ export default function OverviewTab({
       : pendingApprovalsCount > 0
       ? [
           {
-            name: 'Pending Requests',
+            name: 'Waiting for approval',
             value: pendingApprovalsCount,
             color: '#0076BA',
             percentage: 100,
@@ -136,9 +141,9 @@ export default function OverviewTab({
       {/* ── 1. Top Executive Metric Cards Grid ─────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          label="Active Pipeline Value"
+          label="Open Business Value"
           value={formatCompactINR(totalPipelineValue)}
-          subtext={totalInquiriesCount > 0 ? `${totalInquiriesCount} Inquiries • ${quotationsData.length} Quotes` : 'Inquiries & Open Quotes'}
+          subtext="Quotations and deals in this period"
           icon={IconDeal}
           iconColor="text-sky-600"
           iconBg="bg-sky-500/10"
@@ -147,9 +152,9 @@ export default function OverviewTab({
         />
 
         <MetricCard
-          label="Confirmed Revenue"
+          label="Confirmed Orders Value"
           value={formatCompactINR(totalOrderRevenue)}
-          subtext={`${orderBookData.length} Confirmed Orders`}
+          subtext={`From ${orderBookData.length} confirmed orders`}
           icon={IconSalesOrder}
           iconColor="text-emerald-600"
           iconBg="bg-emerald-500/10"
@@ -158,9 +163,10 @@ export default function OverviewTab({
         />
 
         <MetricCard
-          label="Pending Approvals"
+          label="Waiting for Approval"
           value={pendingApprovalsCount}
-          subtext="Requiring Management Review"
+          subtext="In all modules"
+          currentStatus
           icon={IconApproval}
           iconColor="text-amber-600"
           iconBg="bg-amber-500/10"
@@ -170,9 +176,10 @@ export default function OverviewTab({
         />
 
         <MetricCard
-          label="Active Vendors"
+          label="Approved Vendors"
           value={totalActiveVendors}
-          subtext="Onboarded & Qualified"
+          subtext="Ready to buy from"
+          currentStatus
           icon={IconVendor}
           iconColor="text-indigo-600"
           iconBg="bg-indigo-500/10"
@@ -186,14 +193,14 @@ export default function OverviewTab({
         {/* Sales Conversion Funnel (2 Cols wide) */}
         <div className="lg:col-span-2">
           <ChartCard
-            title="Sales Conversion Funnel"
-            subtitle="Pipeline velocity from Inquiries to Won Sales Orders"
+            title="From Inquiry to Order"
+            subtitle="How many inquiries became deals, quotations and orders"
             actionText="View Inquiries"
             actionLink="/inquiries"
             isLoading={isLoading}
             error={error}
             isEmpty={!isLoading && funnelData.length === 0}
-            emptyTitle="No Funnel Data"
+            emptyTitle="Nothing to show yet"
             emptyDescription="No inquiries or deals found for the selected time filter."
           >
             <SalesFunnelChart
@@ -201,7 +208,7 @@ export default function OverviewTab({
               onStageClick={(stage) => {
                 if (stage.stage.includes('Inquir')) navigate('/inquiries');
                 else if (stage.stage.includes('Deal')) navigate('/deals');
-                else if (stage.stage.includes('Quote')) navigate('/quotations');
+                else if (stage.stage.includes('Quot')) navigate('/quotations');
                 else if (stage.stage.includes('Won') || stage.stage.includes('Order')) navigate('/sales-orders');
               }}
             />
@@ -211,8 +218,9 @@ export default function OverviewTab({
         {/* Approval Backlog & SLA Distribution (1 Col wide) */}
         <div>
           <ChartCard
-            title="Approval Backlog"
-            subtitle="Active requests requiring approval"
+            title="Approvals Waiting"
+            subtitle="Requests waiting for a decision"
+            currentStatus
             actionText="Open Approvals"
             actionLink="/approvals"
             isLoading={isLoading}
@@ -232,15 +240,15 @@ export default function OverviewTab({
         {/* Monthly Booking Curve (2 Cols wide) */}
         <div className="lg:col-span-2">
           <ChartCard
-            title="Monthly Order Book Velocity"
-            subtitle="Aggregated sales orders booked over time (₹)"
+            title="Orders Confirmed Each Month"
+            subtitle="Value of confirmed orders, month by month (₹)"
             actionText="All Orders"
             actionLink="/sales-orders"
             isLoading={isLoading}
             error={error}
             isEmpty={!isLoading && trendData.length === 0}
-            emptyTitle="No Order Book History"
-            emptyDescription="No orders were placed in the selected time range."
+            emptyTitle="No orders yet"
+            emptyDescription="No orders were confirmed in the selected period."
           >
             <RevenueTrendChart data={trendData} />
           </ChartCard>
@@ -249,26 +257,27 @@ export default function OverviewTab({
         {/* Action-Ready Items Awaiting Current User (1 Col wide) */}
         <div>
           <ChartCard
-            title="Items Awaiting Your Action"
-            subtitle="Approvals assigned directly to your queue"
+            title="Waiting for You"
+            subtitle="Approvals assigned to you"
+            currentStatus
             actionText="View Queue"
             actionLink="/my-queue"
             isLoading={isLoading}
             isEmpty={!isLoading && awaitingMeList.length === 0}
-            emptyTitle="Queue is Clean"
-            emptyDescription="You have no pending approvals or tasks waiting for review."
+            emptyTitle="All caught up"
+            emptyDescription="Nothing is waiting for your approval."
           >
             <div className="divide-y divide-border/60 -my-2">
               {awaitingMeList.slice(0, 5).map((item, idx) => (
                 <div
                   key={item.id || item.approvalRequestId || idx}
-                  onClick={() => navigate('/approvals')}
+                  onClick={() => navigate(item.id ? `/approvals/${item.id}` : '/approvals')}
                   className="py-2.5 px-1 flex items-center justify-between gap-2.5 hover:bg-surface/50 rounded-lg transition-colors cursor-pointer group"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-semibold text-heading truncate">
-                        {item.reference || item.documentNo || item.title || `Request #${item.id}`}
+                        {item.vendorCode || item.referenceTitle || `Request #${item.id}`}
                       </span>
                       {item.moduleName && (
                         <Badge variant="role" size="xs">
@@ -277,8 +286,8 @@ export default function OverviewTab({
                       )}
                     </div>
                     <p className="text-[11px] text-text-muted mt-0.5 truncate">
-                      {item.initiatedByName ? `By ${item.initiatedByName}` : 'Pending review'}
-                      {item.daysPending ? ` • ${item.daysPending}d pending` : ''}
+                      {item.initiatedByName ? `By ${item.initiatedByName}` : 'Waiting for review'}
+                      {daysWaiting(item) ? ` • waiting ${daysWaiting(item)} days` : ''}
                     </p>
                   </div>
                   <IconChevronRight

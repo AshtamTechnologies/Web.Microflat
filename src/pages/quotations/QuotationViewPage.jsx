@@ -5,7 +5,7 @@
  */
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   useReactTable,
   getCoreRowModel,
@@ -69,6 +69,8 @@ const mailLogColumnHelper = createColumnHelper();
 export default function QuotationViewPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromPath = location.state?.from;
   const { getQuotationById, fetchQuotationDetail, fetchLookups, submitForApproval, deleteNegotiationStage, lookups } = useQuotationsContext();
   const [quotationDetail, setQuotationDetail] = useState(null);
   const [clientDetail, setClientDetail] = useState(null);
@@ -924,8 +926,8 @@ export default function QuotationViewPage() {
       <div className="p-8 max-w-4xl mx-auto text-center space-y-4">
         <h2 className="text-xl font-bold text-heading">Quotation Not Found</h2>
         <p className="text-xs text-text-muted">The requested quotation ({id}) does not exist.</p>
-        <Button variant="primary" onClick={() => navigate('/quotations')}>
-          Back to Quotations
+        <Button variant="primary" onClick={() => navigate(fromPath || '/quotations')}>
+          {fromPath === '/dashboard' ? 'Back to Dashboard' : 'Back to Quotations'}
         </Button>
       </div>
     );
@@ -1017,9 +1019,9 @@ export default function QuotationViewPage() {
             variant="secondary"
             size="sm"
             icon={IconBack}
-            onClick={() => navigate('/quotations')}
+            onClick={() => navigate(fromPath || '/quotations')}
           >
-            Back to Quotations
+            {fromPath === '/dashboard' ? 'Back to Dashboard' : 'Back to Quotations'}
           </Button>
         }
         actions={

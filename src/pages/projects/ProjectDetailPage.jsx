@@ -702,10 +702,10 @@ export default function ProjectDetailPage() {
             <TableActions
               onView={() => setViewingPhase(ph)}
               viewTooltip="View Phase Details"
-              onEdit={isEditable ? () => handleOpenEditPhase(ph) : undefined}
-              editTooltip="Edit Phase"
-              onDelete={isEditable ? () => setItemToDelete({ type: 'phase', id: ph.id, name: ph.phaseName }) : undefined}
-              deleteTooltip="Delete Phase"
+              // onEdit={isEditable ? () => handleOpenEditPhase(ph) : undefined}
+              // editTooltip="Edit Phase"
+              // onDelete={isEditable ? () => setItemToDelete({ type: 'phase', id: ph.id, name: ph.phaseName }) : undefined}
+              // deleteTooltip="Delete Phase"
             />
           );
         },
@@ -805,10 +805,10 @@ export default function ProjectDetailPage() {
             <TableActions
               onView={() => setViewingMilestone(ms)}
               viewTooltip="View Milestone Details"
-              onEdit={isEditable ? () => handleOpenEditMilestone(ms) : undefined}
-              editTooltip="Edit Milestone"
-              onDelete={isEditable ? () => setItemToDelete({ type: 'milestone', id: ms.id, name: ms.milestoneName }) : undefined}
-              deleteTooltip="Delete Milestone"
+              // onEdit={isEditable ? () => handleOpenEditMilestone(ms) : undefined}
+              // editTooltip="Edit Milestone"
+              // onDelete={isEditable ? () => setItemToDelete({ type: 'milestone', id: ms.id, name: ms.milestoneName }) : undefined}
+              // deleteTooltip="Delete Milestone"
             />
           );
         },
@@ -904,10 +904,10 @@ export default function ProjectDetailPage() {
             <TableActions
               onView={() => setViewingCosting(c)}
               viewTooltip="View Cost Details"
-              onEdit={isEditable ? () => handleOpenEditCosting(c) : undefined}
-              editTooltip="Edit Cost Item"
-              onDelete={isEditable ? () => setItemToDelete({ type: 'costing', id: c.id, name: c.description }) : undefined}
-              deleteTooltip="Delete Cost Item"
+              // onEdit={isEditable ? () => handleOpenEditCosting(c) : undefined}
+              // editTooltip="Edit Cost Item"
+              // onDelete={isEditable ? () => setItemToDelete({ type: 'costing', id: c.id, name: c.description }) : undefined}
+              // deleteTooltip="Delete Cost Item"
             />
           );
         },
@@ -1023,7 +1023,7 @@ export default function ProjectDetailPage() {
                   <Download size={13} className="text-primary hover:text-primary-dark" />
                 )}
               </Button>
-              {isEditable && (
+              {/* {isEditable && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -1034,7 +1034,7 @@ export default function ProjectDetailPage() {
                 >
                   <Trash2 size={13} />
                 </Button>
-              )}
+              )} */}
             </div>
           );
         },
@@ -1104,7 +1104,7 @@ export default function ProjectDetailPage() {
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             {/* Dynamic Status Workflow Progression Buttons from nextStatuses */}
-            {project.nextStatuses?.map((st) => (
+            {/* {project.nextStatuses?.map((st) => (
               <Button
                 key={st}
                 type="button"
@@ -1119,7 +1119,7 @@ export default function ProjectDetailPage() {
                 {st === 'Cancelled' && <XCircle size={12} className="mr-1" />}
                 <span>{st === 'In Progress' ? 'Start Project' : st}</span>
               </Button>
-            ))}
+            ))} */}
 
             {/* Edit Button (Allowed while project is open) */}
             {isEditable && (
@@ -1242,7 +1242,7 @@ export default function ProjectDetailPage() {
                 Sequential execution stages (drag column edges to resize)
               </p>
             </div>
-            {isEditable && (
+            {/* {isEditable && (
               <Button
                 type="button"
                 variant="primary"
@@ -1253,7 +1253,7 @@ export default function ProjectDetailPage() {
               >
                 Add Phase
               </Button>
-            )}
+            )} */}
           </div>
 
           <DataTable
@@ -1303,10 +1303,10 @@ export default function ProjectDetailPage() {
                     <TableActions
                       onView={() => setViewingPhase(ph)}
                       viewTooltip="View Phase Details"
-                      onEdit={isEditable ? () => handleOpenEditPhase(ph) : undefined}
-                      editTooltip="Edit Phase"
-                      onDelete={isEditable ? () => setItemToDelete({ type: 'phase', id: ph.id, name: ph.phaseName }) : undefined}
-                      deleteTooltip="Delete Phase"
+                      // onEdit={isEditable ? () => handleOpenEditPhase(ph) : undefined}
+                      // editTooltip="Edit Phase"
+                      // onDelete={isEditable ? () => setItemToDelete({ type: 'phase', id: ph.id, name: ph.phaseName }) : undefined}
+                      // deleteTooltip="Delete Phase"
                     />
                   </div>
                 </div>
@@ -1328,7 +1328,7 @@ export default function ProjectDetailPage() {
                 Deliverable dates and client approval gates
               </p>
             </div>
-            {isEditable && (
+            {/* {isEditable && (
               <Button
                 type="button"
                 variant="primary"
@@ -1339,7 +1339,7 @@ export default function ProjectDetailPage() {
               >
                 Add Milestone
               </Button>
-            )}
+            )} */}
           </div>
 
           <DataTable
@@ -1386,10 +1386,10 @@ export default function ProjectDetailPage() {
                     <TableActions
                       onView={() => setViewingMilestone(ms)}
                       viewTooltip="View Milestone Details"
-                      onEdit={isEditable ? () => handleOpenEditMilestone(ms) : undefined}
-                      editTooltip="Edit Milestone"
-                      onDelete={isEditable ? () => setItemToDelete({ type: 'milestone', id: ms.id, name: ms.milestoneName }) : undefined}
-                      deleteTooltip="Delete Milestone"
+                      // onEdit={isEditable ? () => handleOpenEditMilestone(ms) : undefined}
+                      // editTooltip="Edit Milestone"
+                      // onDelete={isEditable ? () => setItemToDelete({ type: 'milestone', id: ms.id, name: ms.milestoneName }) : undefined}
+                      // deleteTooltip="Delete Milestone"
                     />
                   </div>
                 </div>
@@ -1411,7 +1411,7 @@ export default function ProjectDetailPage() {
                 Estimated and actual material, labour, machine, or outsourcing expenditures
               </p>
             </div>
-            {isEditable && (
+            {/* {isEditable && (
               <Button
                 type="button"
                 variant="primary"
@@ -1422,7 +1422,7 @@ export default function ProjectDetailPage() {
               >
                 Add Cost Item
               </Button>
-            )}
+            )} */}
           </div>
 
           <DataTable
@@ -1473,10 +1473,10 @@ export default function ProjectDetailPage() {
                     <TableActions
                       onView={() => setViewingCosting(c)}
                       viewTooltip="View Cost Details"
-                      onEdit={isEditable ? () => handleOpenEditCosting(c) : undefined}
-                      editTooltip="Edit Cost Item"
-                      onDelete={isEditable ? () => setItemToDelete({ type: 'costing', id: c.id, name: c.description }) : undefined}
-                      deleteTooltip="Delete Cost Item"
+                      // onEdit={isEditable ? () => handleOpenEditCosting(c) : undefined}
+                      // editTooltip="Edit Cost Item"
+                      // onDelete={isEditable ? () => setItemToDelete({ type: 'costing', id: c.id, name: c.description }) : undefined}
+                      // deleteTooltip="Delete Cost Item"
                     />
                   </div>
                 </div>
@@ -1498,7 +1498,7 @@ export default function ProjectDetailPage() {
                 Drawings, inspection sheets, customer sign-offs, and work orders
               </p>
             </div>
-            {isEditable && (
+            {/* {isEditable && (
               <Button
                 type="button"
                 variant="primary"
@@ -1509,7 +1509,7 @@ export default function ProjectDetailPage() {
               >
                 Upload Document
               </Button>
-            )}
+            )} */}
           </div>
 
           <DataTable
@@ -1568,7 +1568,7 @@ export default function ProjectDetailPage() {
                       >
                         {isDownloading ? 'Downloading...' : 'Download'}
                       </Button>
-                      {isEditable && (
+                      {/* {isEditable && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -1577,7 +1577,7 @@ export default function ProjectDetailPage() {
                           onClick={() => setItemToDelete({ type: 'document', id: doc.id, name: displayName })}
                           className="h-7 w-7 p-0 text-danger hover:text-danger hover:bg-danger/10"
                         />
-                      )}
+                      )} */}
                     </div>
                   </div>
                 </div>
@@ -1938,7 +1938,7 @@ export default function ProjectDetailPage() {
           footer={
             <div className="flex items-center justify-end gap-2 w-full">
               <CancelButton label="Close" onClick={() => setViewingPhase(null)} />
-              {isEditable && (
+              {/* {isEditable && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -1951,7 +1951,7 @@ export default function ProjectDetailPage() {
                 >
                   Edit Phase
                 </Button>
-              )}
+              )} */}
             </div>
           }
         >
@@ -2023,7 +2023,7 @@ export default function ProjectDetailPage() {
           footer={
             <div className="flex items-center justify-end gap-2 w-full">
               <CancelButton label="Close" onClick={() => setViewingMilestone(null)} />
-              {isEditable && (
+              {/* {isEditable && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -2036,7 +2036,7 @@ export default function ProjectDetailPage() {
                 >
                   Edit Milestone
                 </Button>
-              )}
+              )} */}
             </div>
           }
         >
@@ -2103,7 +2103,7 @@ export default function ProjectDetailPage() {
           footer={
             <div className="flex items-center justify-end gap-2 w-full">
               <CancelButton label="Close" onClick={() => setViewingCosting(null)} />
-              {isEditable && (
+              {/* {isEditable && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -2116,7 +2116,7 @@ export default function ProjectDetailPage() {
                 >
                   Edit Cost Item
                 </Button>
-              )}
+              )} */}
             </div>
           }
         >
