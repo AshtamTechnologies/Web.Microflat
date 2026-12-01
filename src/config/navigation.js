@@ -258,12 +258,12 @@ const navigation = [
         icon: IconVendor,
         roles: ['ADMIN', 'MANAGER', 'PROCUREMENT'],
         children: [
-          {
-            label: 'Dashboard',
-            icon: IconDashboard,
-            path: '/vendors/dashboard',
-            roles: ['ADMIN', 'MANAGER', 'PROCUREMENT'],
-          },
+          // {
+          //   label: 'Dashboard',
+          //   icon: IconDashboard,
+          //   path: '/vendors/dashboard',
+          //   roles: ['ADMIN', 'MANAGER', 'PROCUREMENT'],
+          // },
           {
             label: 'All Vendors',
             icon: IconList,

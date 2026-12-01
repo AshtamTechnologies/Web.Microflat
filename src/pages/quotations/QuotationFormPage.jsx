@@ -2885,41 +2885,40 @@ export default function QuotationFormPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Dynamic Multi-Select Payment Terms */}
             <PaymentTermsSelect
-              value={
-                formData.paymentTerms && formData.paymentTerms.length > 0
-                  ? formData.paymentTerms
-                  : (formData.paymentTermId ? [formData.paymentTermId] : [])
-              }
+              value={formData.paymentTerms || []}
               name="paymentTerms"
               maxDisplayTags={10}
               onChange={(e) => {
                 const val = Array.isArray(e) ? e : e?.target?.value || [];
-                let resolvedPaymentTermId = formData.paymentTermId;
+                let resolvedPaymentTermId = null;
+                let nextPaymentTerms = val;
                 if (val.length > 0 && Array.isArray(masterPaymentTerms) && masterPaymentTerms.length > 0) {
-                  const firstVal = typeof val[0] === 'object' ? val[0].termCode || val[0].termName : String(val[0]);
+                  const chosenVal = val[val.length - 1];
+                  const chosenStr = typeof chosenVal === 'object' ? chosenVal.termCode || chosenVal.termName : String(chosenVal);
                   const matchedTerm = masterPaymentTerms.find((t) =>
-                    firstVal.includes(t.termCode) || firstVal.includes(t.termName) || String(t.id) === firstVal
+                    chosenStr.includes(t.termCode) || chosenStr.includes(t.termName) || String(t.id) === chosenStr
                   );
                   if (matchedTerm?.id || matchedTerm?.paymentTermId) {
                     resolvedPaymentTermId = matchedTerm.id || matchedTerm.paymentTermId;
                   }
+                  nextPaymentTerms = [chosenVal];
                 }
-                setFormData((prev) => ({ ...prev, paymentTerms: val, paymentTermId: resolvedPaymentTermId }));
+                setFormData((prev) => ({ ...prev, paymentTerms: nextPaymentTerms, paymentTermId: resolvedPaymentTermId }));
               }}
             />
 
             {/* Dynamic Multi-Select Delivery Terms */}
             <DeliveryTermsSelect
-              value={
-                formData.deliveryTerms && formData.deliveryTerms.length > 0
-                  ? formData.deliveryTerms
-                  : (formData.deliveryTermId ? [formData.deliveryTermId] : [])
-              }
+              value={formData.deliveryTerms || []}
               name="deliveryTerms"
               maxDisplayTags={10}
               onChange={(e) => {
                 const val = Array.isArray(e) ? e : e?.target?.value || [];
-                setFormData((prev) => ({ ...prev, deliveryTerms: val }));
+                setFormData((prev) => ({
+                  ...prev,
+                  deliveryTerms: val,
+                  ...(val.length === 0 ? { deliveryTermId: null } : {}),
+                }));
               }}
             />
           </div>
