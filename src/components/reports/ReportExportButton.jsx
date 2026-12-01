@@ -4,13 +4,12 @@
  * Exports formatted full report datasets using SheetJS (xlsx) for direct Excel compatibility.
  */
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import * as XLSX from 'xlsx';
 import { FileSpreadsheet } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '../ui';
 import { formatDate } from '../../utils/dateUtils';
-import { formatNumber } from '../../utils/format';
 
 /**
  * Formats cell values cleanly for Excel sheets.
@@ -73,12 +72,12 @@ export default function ReportExportButton({
       try {
         setIsExporting(true);
         const fullData = await onExportAll();
-        if (Array.isArray(fullData) && fullData.length > 0) {
-          exportRows = fullData;
-        }
+        if (!Array.isArray(fullData)) throw new Error('The full report export did not return a dataset.');
+        exportRows = fullData;
       } catch (err) {
-        console.warn('Failed to fetch full report for export, falling back to current page:', err);
-        toast.error('Could not fetch complete dataset; exporting visible records.');
+        console.error('Failed to fetch full report for export:', err);
+        toast.error(err?.message || 'Could not fetch the complete dataset. No file was exported.');
+        return;
       } finally {
         setIsExporting(false);
       }

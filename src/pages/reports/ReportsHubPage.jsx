@@ -4,7 +4,7 @@
  * Live API only — groups reports by business area and filters based on user permissions.
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ChevronRight,
@@ -19,6 +19,9 @@ import { useAuthContext } from '../../context/AuthContext';
 import { hasRolePermission } from '../../constants/roles';
 import { reportService } from '../../services';
 import { REPORT_CONFIGS } from './reportConfigs';
+import { MERGED_REPORT_CARDS } from './mergedReportConfigs';
+
+const SHOW_LEGACY_CATALOG = false;
 
 // Role access matrix mapped by endpoint slug
 const REPORT_ROLE_ACCESS = {
@@ -74,7 +77,7 @@ export default function ReportsHubPage() {
   const { user } = useAuthContext();
 
   const [catalog, setCatalog] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(SHOW_LEGACY_CATALOG);
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -93,8 +96,37 @@ export default function ReportsHubPage() {
   }, []);
 
   useEffect(() => {
-    fetchCatalog();
+    if (SHOW_LEGACY_CATALOG) fetchCatalog();
   }, [fetchCatalog]);
+
+  const mergedGroups = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const roles = user?.roles?.length ? user.roles : (user?.primaryRole ? [user.primaryRole] : []);
+    const accessibleCards = MERGED_REPORT_CARDS.filter((card) =>
+      hasRolePermission(roles, card.roles)
+    );
+    const filteredCards = query
+      ? accessibleCards.filter((card) =>
+        `${card.title} ${card.description} ${card.area}`.toLowerCase().includes(query)
+      )
+      : accessibleCards;
+    return filteredCards.reduce((groups, card) => {
+      if (!groups[card.area]) groups[card.area] = [];
+      groups[card.area].push(card);
+      return groups;
+    }, {});
+  }, [searchQuery, user]);
+
+  const mergedAreas = useMemo(() => {
+    const preferred = ['Sales & CRM', 'Quotations & Orders', 'Projects', 'Approvals & Governance', 'Master Directories', 'People & Scorecards'];
+    return Object.keys(mergedGroups).sort((a, b) => {
+      const aIndex = preferred.indexOf(a);
+      const bIndex = preferred.indexOf(b);
+      if (aIndex === -1) return bIndex === -1 ? a.localeCompare(b) : 1;
+      if (bIndex === -1) return -1;
+      return aIndex - bIndex;
+    });
+  }, [mergedGroups]);
 
   // Filter reports by role and search query, then group by area
   const groupedReports = useMemo(() => {
@@ -142,14 +174,14 @@ export default function ReportsHubPage() {
   return (
     <div className="w-full space-y-6 pb-12">
       <PageHeader
-        title="Reports Hub"
-        subtitle="Operational reports, registries, and scorecards across all modules."
+        title="Merged Reports Hub"
+        subtitle="Interconnected command centers combining live operational, commercial, and governance data."
         icon={<IconChartBar size={24} className="text-primary" />}
         actions={
           <div className="w-full sm:w-64">
             <Input
               size="sm"
-              placeholder="Search reports..."
+              placeholder="Search merged reports..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               leftIcon={<Search size={14} className="text-text-muted" />}
@@ -158,8 +190,58 @@ export default function ReportsHubPage() {
         }
       />
 
+      {!SHOW_LEGACY_CATALOG && mergedAreas.map((area) => (
+        <section key={area} className="space-y-3">
+          <div className="flex items-center justify-between border-b border-border/70 pb-2">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-heading flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-primary" />
+              {area}
+            </h3>
+            <span className="text-2xs text-text-muted font-mono">
+              {mergedGroups[area].length} {mergedGroups[area].length === 1 ? 'command center' : 'command centers'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {mergedGroups[area].map((report) => (
+              <Card
+                key={report.id}
+                padding="md"
+                className="flex flex-col justify-between border border-border bg-card hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
+                onClick={() => navigate(`/reports/merged/${report.id}`)}
+              >
+                <div>
+                  <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">
+                    {report.title}
+                  </h4>
+                  <p className="text-xs text-text-muted leading-relaxed line-clamp-2 mt-1.5">
+                    {report.description}
+                  </p>
+                </div>
+                <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-end text-2xs">
+                  <span className="text-primary font-medium flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                    Open Command Center <ChevronRight size={14} />
+                  </span>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {!SHOW_LEGACY_CATALOG && mergedAreas.length === 0 && (
+        <Card padding="lg" className="border border-border bg-card text-center py-12">
+          <div className="max-w-sm mx-auto space-y-2">
+            <FileText size={32} className="mx-auto text-text-muted/60" />
+            <h3 className="text-sm font-semibold text-heading">No Merged Reports Found</h3>
+            <p className="text-xs text-text-muted">
+              {searchQuery ? `No reports matched "${searchQuery}". Try a different keyword.` : 'No merged reports are available for your user account.'}
+            </p>
+          </div>
+        </Card>
+      )}
+
       {/* Loading Skeletons */}
-      {isLoading && (
+      {SHOW_LEGACY_CATALOG && isLoading && (
         <div className="space-y-8">
           {[1, 2].map((sectionIdx) => (
             <div key={sectionIdx} className="space-y-4">
@@ -185,7 +267,7 @@ export default function ReportsHubPage() {
       )}
 
       {/* Error State */}
-      {!isLoading && error && (
+      {SHOW_LEGACY_CATALOG && !isLoading && error && (
         <Card padding="lg" className="border border-danger/20 bg-danger/5 shadow-2xs">
           <div className="flex flex-col items-center justify-center py-12 text-center max-w-md mx-auto">
             <div className="w-12 h-12 rounded-xl bg-danger/10 text-danger flex items-center justify-center mb-4">
@@ -210,7 +292,7 @@ export default function ReportsHubPage() {
       )}
 
       {/* Empty Search Result */}
-      {!isLoading && !error && sortedAreas.length === 0 && (
+      {SHOW_LEGACY_CATALOG && !isLoading && !error && sortedAreas.length === 0 && (
         <Card padding="lg" className="border border-border bg-card text-center py-12">
           <div className="max-w-sm mx-auto space-y-2">
             <FileText size={32} className="mx-auto text-text-muted/60" />
@@ -235,7 +317,8 @@ export default function ReportsHubPage() {
       )}
 
       {/* Report Groups and Cards */}
-      {!isLoading &&
+      {SHOW_LEGACY_CATALOG &&
+        !isLoading &&
         !error &&
         sortedAreas.map((area) => {
           const reports = groupedReports[area];

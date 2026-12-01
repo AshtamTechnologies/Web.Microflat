@@ -343,6 +343,7 @@ export default function App() {
 
               {/* Reports Routes */}
               <Route path="/reports" element={<ReportsHubPage />} />
+              <Route path="/reports/merged/:reportId" element={<ReportViewPage />} />
               <Route path="/reports/inquiry-register" element={<ReportViewPage />} />
               <Route path="/reports/pending-follow-up" element={<ReportViewPage />} />
               <Route path="/reports/sales-funnel" element={<ReportViewPage />} />
