@@ -26,7 +26,7 @@ import { useNotifications } from '../../context/NotificationsContext';
 import NotificationDropdown from '../notifications/NotificationDropdown';
 
 /** Set to false to instantly hide the footer across all pages in one place */
-export const SHOW_FOOTER = true;
+export const SHOW_FOOTER = false;
 
 const COLLAPSED_KEY = 'mf-sidebar-collapsed';
 const SIDEBAR_WIDTH_KEY = 'mf-sidebar-width';
@@ -288,7 +288,7 @@ export default function AppLayout() {
             <div className="flex-1 min-w-0">
               <Outlet />
             </div>
-            {SHOW_FOOTER && <Footer />}
+            {/* {SHOW_FOOTER && <Footer />} */}
           </main>
         </div>
       </div>
