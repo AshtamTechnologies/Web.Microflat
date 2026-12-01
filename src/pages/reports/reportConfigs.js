@@ -271,10 +271,6 @@ export const REPORT_CONFIGS = {
     title: 'Sales Funnel',
     subtitle: 'Conversion stages and deal pipeline velocity from inquiry to won order.',
     fetchFn: reportService.getSalesFunnel,
-    hasChart: true,
-    chartNameKey: 'stage',
-    chartValueKey: 'value',
-    chartTitle: 'Pipeline Value by Stage (₹)',
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -331,10 +327,6 @@ export const REPORT_CONFIGS = {
     title: 'Lead Channel ROI',
     subtitle: 'Effectiveness and conversion rates across different marketing and inquiry channels.',
     fetchFn: reportService.getLeadSourcePerformance,
-    hasChart: true,
-    chartNameKey: 'sourceName',
-    chartValueKey: 'orderValue',
-    chartTitle: 'Revenue by Lead Channel (₹)',
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -615,7 +607,7 @@ export const REPORT_CONFIGS = {
   },
 
   'tax-summary': {
-    title: 'Tax Summary',
+    title: 'GST & Tax Summary',
     subtitle: 'Taxable supplies, CGST, SGST, IGST breakdown across commercial invoices and orders.',
     fetchFn: reportService.getTaxSummary,
     filters: [
@@ -675,10 +667,6 @@ export const REPORT_CONFIGS = {
     title: 'Executive Sales Scorecard',
     subtitle: 'Individual sales performance metrics, deal closures, conversion rates, and revenue.',
     fetchFn: enhanceSalespersonScorecard,
-    hasChart: true,
-    chartNameKey: 'userName',
-    chartValueKey: 'orderValue',
-    chartTitle: 'Revenue by Salesperson (₹)',
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -918,7 +906,7 @@ export const REPORT_CONFIGS = {
   },
 
   'vendor-compliance': {
-    title: 'Vendor Details',
+    title: 'Vendor KYC & Compliance',
     subtitle: 'Vendor qualification status, PAN/GST compliance, and bank account verification.',
     fetchFn: reportService.getVendorCompliance,
     filters: [

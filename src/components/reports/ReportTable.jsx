@@ -26,6 +26,11 @@ import {
 } from '../ui';
 import { formatNumber } from '../../utils/format';
 import { formatDate } from '../../utils/dateUtils';
+import {
+  SHOW_REPORT_DEBUG_BADGES,
+  getReportDebugMeta,
+  getColumnSourceLabel,
+} from '../../pages/reports/reportDebugMeta';
 
 /**
  * Resolves a badge variant for a status value.
@@ -164,6 +169,7 @@ export default function ReportTable({
   isLoading = false,
   emptyMessage = 'No data found for the selected filters.',
   reportTitle = 'Report',
+  reportSlug = '',
   mobileCardRenderer,
   className = '',
 }) {
@@ -403,7 +409,26 @@ export default function ReportTable({
                               : 'justify-between text-left'
                         }`}
                       >
-                        <span className="truncate" title={col.label}>{col.label}</span>
+                        <div className="min-w-0">
+                          <div className="truncate" title={col.label}>{col.label}</div>
+                          {SHOW_REPORT_DEBUG_BADGES && (() => {
+                            const srcLabel = getColumnSourceLabel(reportSlug, col.key);
+                            if (!srcLabel) return null;
+                            const isFrontend = srcLabel.startsWith('Frontend');
+                            return (
+                              <div
+                                className={`mt-0.5 inline-block rounded px-1 py-0.2 font-mono text-[9px] font-normal normal-case tracking-normal ${
+                                  isFrontend
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'bg-primary/10 text-primary'
+                                }`}
+                                title={srcLabel}
+                              >
+                                {srcLabel}
+                              </div>
+                            );
+                          })()}
+                        </div>
                         {!isAction && (
                           <span className="shrink-0 text-text-muted">
                             {isSorted ? (
@@ -644,6 +669,27 @@ export default function ReportTable({
       >
         {viewRow && (
           <div className="space-y-4 py-2">
+            {SHOW_REPORT_DEBUG_BADGES && (() => {
+              const meta = getReportDebugMeta(reportSlug);
+              if (!meta) return null;
+              const isMerged = meta.mode.startsWith('Merged');
+              return (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-surface/60 px-3 py-2 text-xs">
+                  <span className="font-semibold text-text-muted">QA Source:</span>
+                  <Badge variant={isMerged ? 'info' : 'active'} size="sm">
+                    {meta.mode}
+                  </Badge>
+                  {meta.sources.map((src) => (
+                    <span
+                      key={src}
+                      className="rounded bg-card px-2 py-0.5 font-mono text-[11px] text-heading border border-border/70"
+                    >
+                      /api/reports/{src}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-surface/30 p-4 rounded-xl border border-border">
               {modalFields.map((field) => {
                 const k = field.key.toLowerCase();
@@ -654,15 +700,32 @@ export default function ReportTable({
                   k.includes('reason') ||
                   k.includes('remark') ||
                   k.includes('description');
+                const fieldSource = SHOW_REPORT_DEBUG_BADGES
+                  ? getColumnSourceLabel(reportSlug, field.key) || 'API (raw DTO)'
+                  : null;
+                const isFrontend = fieldSource?.startsWith('Frontend');
 
                 return (
                   <div
                     key={field.key}
                     className={`space-y-1 ${isFullWidth ? 'sm:col-span-2' : ''}`}
                   >
-                    <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted">
-                      {field.label}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted">
+                        {field.label}
+                      </span>
+                      {fieldSource && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-normal shrink-0 ${
+                            isFrontend
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-primary/10 text-primary'
+                          }`}
+                        >
+                          {fieldSource}
+                        </span>
+                      )}
+                    </div>
                     <div className="text-xs font-medium text-heading bg-card p-2.5 rounded-lg border border-border/60 break-words leading-relaxed">
                       {field.rendered}
                     </div>

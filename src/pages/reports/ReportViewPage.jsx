@@ -12,17 +12,17 @@ import {
   AlertCircle,
 } from 'lucide-react';
 
-import { PageHeader, Button, Card } from '../../components/ui';
+import { PageHeader, Button, Card, Badge } from '../../components/ui';
 import { IconChartBar } from '../../constants/icons';
 import {
   ReportFilterBar,
   ReportSummaryCards,
   ReportTable,
   ReportExportButton,
-  ReportChartSection,
 } from '../../components/reports';
 import { REPORT_CONFIGS } from './reportConfigs';
 import { MERGED_REPORT_CONFIGS } from './mergedReportConfigs';
+import { SHOW_REPORT_DEBUG_BADGES, getReportDebugMeta } from './reportDebugMeta';
 
 /**
  * Derives column definitions automatically from row data if config is not available.
@@ -144,28 +144,24 @@ export default function ReportViewPage() {
     setPageNumber(newPage);
   };
 
-  // Safely extract allRows, paginated tableData, totalCount, and KPI summaries
-  const { allRows, tableData, totalCount, summaryData } = useMemo(() => {
-    if (!rawResponse) return { allRows: [], tableData: [], totalCount: 0, summaryData: null };
+  // Safely extract paginated tableData, totalCount, and KPI summaries
+  const { tableData, totalCount, summaryData } = useMemo(() => {
+    if (!rawResponse) return { tableData: [], totalCount: 0, summaryData: null };
 
-    let fullRows = [];
     let items = [];
     let total = 0;
     let summary = null;
 
     if (Array.isArray(rawResponse)) {
-      fullRows = rawResponse;
       total = rawResponse.length;
       items = config?.clientSidePagination
         ? rawResponse.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)
         : rawResponse;
     } else if (rawResponse.items) {
       if (Array.isArray(rawResponse.items)) {
-        fullRows = rawResponse.items;
         items = rawResponse.items;
         total = rawResponse.totalCount ?? rawResponse.items.length;
       } else if (rawResponse.items.items && Array.isArray(rawResponse.items.items)) {
-        fullRows = rawResponse.items.items;
         items = rawResponse.items.items;
         total = rawResponse.items.totalCount ?? rawResponse.items.items.length;
       }
@@ -177,7 +173,7 @@ export default function ReportViewPage() {
       items = [];
     }
 
-    return { allRows: fullRows, tableData: items, totalCount: total, summaryData: summary };
+    return { tableData: items, totalCount: total, summaryData: summary };
   }, [rawResponse, config, pageNumber, pageSize]);
 
   // Determine active columns (from config or derived)
@@ -190,62 +186,6 @@ export default function ReportViewPage() {
   const exportColumns = useMemo(() => {
     return config?.exportColumns || columns;
   }, [config, columns]);
-
-  // Chart config & data extraction (supports merged config.chart and legacy config.hasChart)
-  const { chartSpec, chartData } = useMemo(() => {
-    if (!Array.isArray(allRows) || allRows.length === 0) {
-      return { chartSpec: null, chartData: null };
-    }
-
-    if (config?.chart && typeof config.chart.buildData === 'function') {
-      return {
-        chartSpec: config.chart,
-        chartData: config.chart.buildData(allRows),
-      };
-    }
-
-    if (!config?.hasChart) {
-      return { chartSpec: null, chartData: null };
-    }
-
-    const mapped = allRows.map((row) => {
-      const name =
-        (config.chartNameKey && row[config.chartNameKey]) ||
-        row.userName ||
-        row.sourceName ||
-        row.stage ||
-        row.source ||
-        row.salespersonName ||
-        row.name ||
-        'Item';
-
-      const val =
-        (config.chartValueKey && row[config.chartValueKey] !== undefined ? row[config.chartValueKey] : null) ??
-        row.orderValue ??
-        row.value ??
-        row.totalValue ??
-        row.totalSalesValue ??
-        row.count ??
-        0;
-
-      const count = Number(row.count ?? row.inquiries ?? row.inquiriesCount ?? row.orders ?? 0);
-
-      return {
-        name,
-        value: Number(val) || 0,
-        count,
-      };
-    });
-
-    return {
-      chartSpec: {
-        type: 'bar',
-        title: config?.chartTitle || 'Visual Metric Breakdown',
-        valueFormat: 'currency',
-      },
-      chartData: mapped,
-    };
-  }, [config, allRows]);
 
   // Fetch full dataset for export (all pages)
   const handleExportAll = useCallback(async () => {
@@ -284,6 +224,28 @@ export default function ReportViewPage() {
         icon={<IconChartBar size={24} className="text-primary" />}
       />
 
+      {SHOW_REPORT_DEBUG_BADGES && (() => {
+        const meta = getReportDebugMeta(slug);
+        if (!meta) return null;
+        const isMerged = meta.mode.startsWith('Merged');
+        return (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-surface/60 px-3 py-2 text-xs">
+            <span className="font-semibold text-text-muted">QA Source:</span>
+            <Badge variant={isMerged ? 'info' : 'active'} size="sm">
+              {meta.mode}
+            </Badge>
+            {meta.sources.map((src) => (
+              <span
+                key={src}
+                className="rounded bg-card px-2 py-0.5 font-mono text-[11px] text-heading border border-border/70"
+              >
+                /api/reports/{src}
+              </span>
+            ))}
+          </div>
+        );
+      })()}
+
       {/* Action Bar: Back to Reports (left) aligned with Export Excel (right) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
@@ -317,11 +279,6 @@ export default function ReportViewPage() {
       {/* KPI Metric Summary Cards */}
       {!config?.hideSummaryCards && summaryData && summaryData.length > 0 && (
         <ReportSummaryCards summary={summaryData} isLoading={isLoading} />
-      )}
-
-      {/* Visual Chart View */}
-      {chartSpec && chartData && !isLoading && (
-        <ReportChartSection chart={chartSpec} data={chartData} />
       )}
 
       {/* Error State with Retry Button */}
@@ -361,6 +318,7 @@ export default function ReportViewPage() {
           onPageChange={handlePageChange}
           isLoading={isLoading}
           reportTitle={reportTitle}
+          reportSlug={slug}
           emptyMessage={`No records found in ${reportTitle} for the selected filter criteria.`}
         />
       )}

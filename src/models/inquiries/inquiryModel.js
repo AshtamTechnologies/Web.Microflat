@@ -20,8 +20,12 @@ export function inquiryProductFromApi(dto) {
     productCode: dto.productCode || '',
     productName: dto.productName || dto.displayName || '',
     categoryName: dto.categoryName || '',
-    standards: dto.standards || dto.standard || dto.standardCode || dto.manufacturingStandard || '',
-    grade: dto.grade || dto.gradeCode || '',
+    standards: dto.standardCode || dto.standards || dto.standard || dto.manufacturingStandard || '',
+    standardId: dto.standardId ?? null,
+    standardCode: dto.standardCode || '',
+    grade: dto.gradeCode || dto.grade || '',
+    gradeId: dto.gradeId ?? null,
+    gradeCode: dto.gradeCode || '',
     material: dto.material || dto.materialName || '',
     finish: dto.finish || dto.finishType || '',
     flatness: dto.flatness || dto.tolerance || '',
@@ -107,6 +111,26 @@ export function inquiryProductToApi(item) {
   }
 
   const quantity = Number(item.quantity);
+  const rawStdId = item.standardId;
+  const numStdId = Number(rawStdId);
+  const hasValidNumericStandardId =
+    !isCustom &&
+    rawStdId !== null &&
+    rawStdId !== undefined &&
+    rawStdId !== '' &&
+    !isNaN(numStdId) &&
+    numStdId > 0;
+
+  const rawGradeId = item.gradeId;
+  const numGradeId = Number(rawGradeId);
+  const hasValidNumericGradeId =
+    hasValidNumericStandardId &&
+    rawGradeId !== null &&
+    rawGradeId !== undefined &&
+    rawGradeId !== '' &&
+    !isNaN(numGradeId) &&
+    numGradeId > 0;
+
   const payload = {
     productId: hasValidNumericProductId ? numProdId : null,
     productVariantId: hasValidNumericVariantId ? numVarId : null,
@@ -119,6 +143,11 @@ export function inquiryProductToApi(item) {
     productOptionIds: isCustom || !productOptionIds || productOptionIds.length === 0 ? null : productOptionIds,
     isActive: item.isActive !== false,
   };
+
+  if (!isCustom) {
+    payload.standardId = hasValidNumericStandardId ? numStdId : null;
+    payload.gradeId = hasValidNumericGradeId ? numGradeId : null;
+  }
 
   if (item.id && typeof item.id === 'number') {
     payload.id = item.id;

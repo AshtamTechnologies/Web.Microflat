@@ -173,9 +173,9 @@ function applyReportFilters(rows, filters, filterRows) {
 
   if (filters?.OverdueOnly) {
     filtered = filtered.filter((row) =>
-      Object.prototype.hasOwnProperty.call(row, 'delayDays')
-        ? (row.delayDays || 0) > 0
-        : (row.daysLeft ?? 0) < 0 || row.dispatchUrgency === 'Overdue'
+      Object.prototype.hasOwnProperty.call(row, 'daysLeft')
+        ? (row.daysLeft ?? 0) < 0 || row.dispatchUrgency === 'Overdue'
+        : (row.delayDays || 0) > 0
     );
   }
   if (filters?.OverBudgetOnly) {
@@ -199,23 +199,6 @@ function applyReportFilters(rows, filters, filterRows) {
     filtered = filterRows(filtered, filters);
   }
   return filtered;
-}
-
-function buildGroupedCounts(rows, field, orderedLabels, colorMap = {}) {
-  const counts = new Map();
-  orderedLabels.forEach((label) => counts.set(label, 0));
-  rows.forEach((row) => {
-    const key = row[field];
-    if (!key) return;
-    counts.set(key, (counts.get(key) || 0) + 1);
-  });
-  return Array.from(counts.entries())
-    .filter(([, value]) => value > 0)
-    .map(([name, value]) => ({
-      name,
-      value,
-      ...(colorMap[name] ? { color: colorMap[name] } : {}),
-    }));
 }
 
 function makeReport(
@@ -269,7 +252,6 @@ function makeReport(
     filters,
     fetchFn: fetchMergedRows,
     roles,
-    ...(options.chart ? { chart: options.chart } : {}),
   };
 }
 
@@ -526,24 +508,7 @@ export const MERGED_REPORT_CONFIGS = {
       { type: 'search', key: 'Search', placeholder: 'Search quote, client, order no...' },
       { type: 'select', key: 'OrderWon', label: 'Order Won?', options: [{ value: '', label: 'All' }, { value: 'Yes', label: 'Yes' }, { value: 'No', label: 'No' }] },
       { type: 'select', key: 'ConcessionVerdict', label: 'Verdict', options: [{ value: '', label: 'All' }, { value: 'Heavy Discount', label: 'Heavy Discount' }, { value: 'Moderate Discount', label: 'Moderate Discount' }, { value: 'Clean Realization', label: 'Clean Realization' }] },
-    ],
-    {
-      chart: {
-        type: 'donut',
-        title: 'Margin Concession Verdict Breakdown',
-        valueFormat: 'number',
-        buildData: (rows) => buildGroupedCounts(
-          rows,
-          'marginConcessionVerdict',
-          ['Clean Realization', 'Moderate Discount', 'Heavy Discount'],
-          {
-            'Clean Realization': '#16a34a',
-            'Moderate Discount': '#d97706',
-            'Heavy Discount': '#dc2626',
-          }
-        ),
-      },
-    }
+    ]
   ),
 
   'project-progress-profitability': makeReport(
@@ -604,27 +569,6 @@ export const MERGED_REPORT_CONFIGS = {
       sourceFilterKeys: {
         costs: ['FromDate', 'ToDate'],
       },
-      chart: {
-        type: 'groupedBar',
-        title: 'Budgeted vs Actual Cost (Top 10 Projects)',
-        valueFormat: 'currency',
-        series: [
-          { key: 'budgetedCost', label: 'Budgeted Cost (₹)', color: '#2563eb' },
-          { key: 'actualCost', label: 'Actual Cost (₹)', color: '#d97706' },
-        ],
-        buildData: (rows) => [...rows]
-          .filter((r) => (r.budgetedCost || 0) > 0 || (r.actualCost || 0) > 0)
-          .sort((a, b) =>
-            Math.max(b.budgetedCost || 0, b.actualCost || 0) -
-            Math.max(a.budgetedCost || 0, a.actualCost || 0)
-          )
-          .slice(0, 10)
-          .map((r) => ({
-            name: r.projectCode || r.projectName || 'Project',
-            budgetedCost: r.budgetedCost || 0,
-            actualCost: r.actualCost || 0,
-          })),
-      },
     }
   ),
 
@@ -680,22 +624,6 @@ export const MERGED_REPORT_CONFIGS = {
       sourceFilterKeys: {
         deliveries: ['FromDate', 'ToDate'],
       },
-      chart: {
-        type: 'donut',
-        title: 'Dispatch Urgency Breakdown',
-        valueFormat: 'number',
-        buildData: (rows) => buildGroupedCounts(
-          rows,
-          'dispatchUrgency',
-          ['Overdue', 'Due <=3d', 'Due This Week', 'On Track'],
-          {
-            'Overdue': '#dc2626',
-            'Due <=3d': '#d97706',
-            'Due This Week': '#2563eb',
-            'On Track': '#16a34a',
-          }
-        ),
-      },
     }
   ),
 
@@ -749,19 +677,6 @@ export const MERGED_REPORT_CONFIGS = {
     {
       sourceFilterKeys: {
         business: ['FromDate', 'ToDate', 'FinancialYearId', 'Month'],
-      },
-      chart: {
-        type: 'horizontalBar',
-        title: 'Top 10 Customers by Lifetime Revenue (₹)',
-        valueFormat: 'currency',
-        buildData: (rows) => [...rows]
-          .filter((r) => (r.totalLifetimeRevenue || 0) > 0)
-          .sort((a, b) => (b.totalLifetimeRevenue || 0) - (a.totalLifetimeRevenue || 0))
-          .slice(0, 10)
-          .map((r) => ({
-            name: r.companyName || r.clientCode || 'Client',
-            value: r.totalLifetimeRevenue || 0,
-          })),
       },
     }
   ),
@@ -971,32 +886,7 @@ export const MERGED_REPORT_CONFIGS = {
       { type: 'month', key: 'Month', label: 'Month' },
       { type: 'select', key: 'ReportType', label: 'View', options: [{ value: '', label: 'All' }, { value: 'Funnel', label: 'Funnel' }, { value: 'Lead Channel', label: 'Lead Channel' }] },
       { type: 'search', key: 'Search', placeholder: 'Search stage or lead channel...' },
-    ],
-    {
-      chart: {
-        type: 'funnelAndChannel',
-        title: 'Sales Funnel & Lead Channel Breakdown',
-        valueFormat: 'currency',
-        buildData: (rows) => ({
-          funnel: rows
-            .filter((r) => r.reportType === 'Funnel')
-            .map((r) => ({
-              name: r.dimension || 'Stage',
-              value: r.value || 0,
-              count: r.count || 0,
-              conversionPercent: r.conversionPercent,
-            })),
-          channels: rows
-            .filter((r) => r.reportType === 'Lead Channel')
-            .map((r) => ({
-              name: r.dimension || 'Channel',
-              value: r.value || 0,
-              count: r.count || 0,
-              conversionPercent: r.conversionPercent,
-            })),
-        }),
-      },
-    }
+    ]
   ),
 
   'product-portfolio-sales': makeReport(
@@ -1128,37 +1018,93 @@ export const MERGED_REPORT_CONFIGS = {
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
       { type: 'search', key: 'Search', placeholder: 'Search salesperson...' },
-    ],
-    {
-      chart: {
-        type: 'groupedBar',
-        title: 'Closed Revenue vs Active Pipeline by Salesperson (₹)',
-        valueFormat: 'currency',
-        series: [
-          { key: 'orderValue', label: 'Closed Revenue (₹)', color: '#16a34a' },
-          { key: 'pipelineValue', label: 'Active Pipeline (₹)', color: '#2563eb' },
-        ],
-        buildData: (rows) => [...rows]
-          .filter((r) => (r.orderValue || 0) > 0 || (r.pipelineValue || 0) > 0)
-          .sort((a, b) =>
-            ((b.orderValue || 0) + (b.pipelineValue || 0)) -
-            ((a.orderValue || 0) + (a.pipelineValue || 0))
-          )
-          .slice(0, 12)
-          .map((r) => ({
-            name: r.salesperson || 'Salesperson',
-            orderValue: r.orderValue || 0,
-            pipelineValue: r.pipelineValue || 0,
-          })),
-      },
-    }
+    ]
   ),
 };
 
-export const MERGED_REPORT_CARDS = Object.entries(MERGED_REPORT_CONFIGS).map(([id, config]) => ({
-  id,
-  title: config.title,
-  description: config.subtitle,
-  area: config.area,
-  roles: config.roles,
-}));
+const HIDDEN_MERGED_IDS = new Set([
+  'follow-up-pipeline-outcome',
+  'sales-funnel-lead-channel',
+  'approvals-governance-audit',
+]);
+
+const STANDALONE_HUB_CARDS = [
+  {
+    id: 'sales-funnel',
+    path: '/reports/sales-funnel',
+    title: 'Sales Funnel',
+    description: 'Conversion stages and deal pipeline velocity from inquiry to won order.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'lead-source-performance',
+    path: '/reports/lead-source-performance',
+    title: 'Lead Channel ROI',
+    description: 'Effectiveness and conversion rates across different marketing and inquiry channels.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'pending-follow-up',
+    path: '/reports/pending-follow-up',
+    title: 'Follow-up Tracker',
+    description: 'Ageing and upcoming client follow-ups across inquiries and active negotiations.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER', 'USER'],
+  },
+  {
+    id: 'lost-business',
+    path: '/reports/lost-business',
+    title: 'Loss Reason Analysis',
+    description: 'Dropped inquiries and lost negotiations with categorized loss reasons.',
+    area: 'Sales & CRM',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'tax-summary',
+    path: '/reports/tax-summary',
+    title: 'GST & Tax Summary',
+    description: 'Taxable supplies, CGST, SGST, IGST breakdown across commercial invoices and orders.',
+    area: 'Quotations & Orders',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'pending-approvals',
+    path: '/reports/pending-approvals',
+    title: 'Pending Approvals',
+    description: 'Pending approval requests and work-queue items with who holds them and days pending.',
+    area: 'Approvals & Governance',
+    roles: ['ADMIN', 'MANAGER', 'USER'],
+  },
+  {
+    id: 'approval-history',
+    path: '/reports/approval-history',
+    title: 'Approval History & Turnaround',
+    description: 'Audit log of approval decisions, turnaround times, approvers, and decision comments.',
+    area: 'Approvals & Governance',
+    roles: ['ADMIN', 'MANAGER'],
+  },
+  {
+    id: 'vendor-compliance',
+    path: '/reports/vendor-compliance',
+    title: 'Vendor KYC & Compliance',
+    description: 'Vendor qualification status, PAN/GST compliance, and bank account verification.',
+    area: 'Master Directories',
+    roles: ['ADMIN', 'MANAGER', 'PROCUREMENT'],
+  },
+];
+
+export const MERGED_REPORT_CARDS = [
+  ...Object.entries(MERGED_REPORT_CONFIGS)
+    .filter(([id]) => !HIDDEN_MERGED_IDS.has(id))
+    .map(([id, config]) => ({
+      id,
+      path: `/reports/merged/${id}`,
+      title: config.title,
+      description: config.subtitle,
+      area: config.area,
+      roles: config.roles,
+    })),
+  ...STANDALONE_HUB_CARDS,
+];

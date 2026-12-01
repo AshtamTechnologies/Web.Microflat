@@ -345,6 +345,37 @@ export async function getCatalogProduct(productId) {
 }
 
 /**
+ * 14b. Resolve suggested specification & tolerance values for a product selection.
+ * GET /api/inquiries/catalog/{productId}/specification
+ * @param {number|string} productId
+ * @param {{ productVariantId?: number|string|null, standardId?: number|string|null, gradeId?: number|string|null, productOptionIds?: Array<number|string> }} [selection]
+ */
+export async function getCatalogSpecification(
+  productId,
+  { productVariantId, standardId, gradeId, productOptionIds } = {}
+) {
+  try {
+    const validId = cleanId(productId);
+    const params = new URLSearchParams();
+    if (productVariantId) params.set('productVariantId', cleanId(productVariantId));
+    if (standardId) params.set('standardId', cleanId(standardId));
+    if (gradeId) params.set('gradeId', cleanId(gradeId));
+    if (Array.isArray(productOptionIds)) {
+      productOptionIds.forEach((optId) => {
+        const num = cleanId(optId);
+        if (num) params.append('productOptionIds', num);
+      });
+    }
+    const qs = params.toString();
+    const url = `${INQUIRY_ENDPOINTS.CATALOG_SPECIFICATION(validId)}${qs ? `?${qs}` : ''}`;
+    const response = await axiosInstance.get(url);
+    return response.data || null;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+/**
  * 15. Product lines of an inquiry.
  * GET /api/inquiries/{id}/products
  * @param {number|string} inquiryId
