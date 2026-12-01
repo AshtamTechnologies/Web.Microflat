@@ -11,6 +11,79 @@ import toast from 'react-hot-toast';
 import { Button } from '../ui';
 import { formatDate } from '../../utils/dateUtils';
 
+const SKIP_EXTRA_KEYS = new Set([
+  'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
+  'initiatedBy', 'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
+  'actionedBy', 'actionedOnBehalfOf', '__actions', 'actions', '_sourceParams',
+]);
+
+function formatExtraFieldLabel(key) {
+  return String(key)
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/^./, (s) => s.toUpperCase())
+    .trim();
+}
+
+function inferExtraColumnDef(key, exportRows) {
+  const sample = exportRows.find(
+    (r) => r && r[key] !== null && r[key] !== undefined && r[key] !== ''
+  )?.[key];
+
+  const label = formatExtraFieldLabel(key);
+  const k = key.toLowerCase();
+
+  if (typeof sample === 'boolean') {
+    return {
+      key,
+      label,
+      format: 'text',
+      formatValue: (v) => (v === true ? 'Yes' : v === false ? 'No' : ''),
+    };
+  }
+  if (typeof sample === 'number') {
+    if (k.includes('percent')) return { key, label, format: 'percent' };
+    if (
+      k.includes('value') ||
+      k.includes('amount') ||
+      k.includes('cost') ||
+      k.includes('price') ||
+      k.includes('revenue') ||
+      k.includes('rate')
+    ) {
+      return { key, label, format: 'currency' };
+    }
+    return { key, label, format: 'number' };
+  }
+  if (typeof sample === 'string' && (k.includes('date') || k.endsWith('on'))) {
+    return { key, label, format: 'date' };
+  }
+  if (Array.isArray(sample)) {
+    return {
+      key,
+      label,
+      format: 'text',
+      formatValue: (v) => (Array.isArray(v) ? `${v.length} item(s)` : ''),
+    };
+  }
+  return { key, label, format: 'text' };
+}
+
+function expandExportColumns(baseColumns, exportRows) {
+  const seen = new Set(baseColumns.map((col) => col.key));
+  const extraCols = [];
+
+  exportRows.forEach((row) => {
+    if (!row || typeof row !== 'object') return;
+    Object.keys(row).forEach((key) => {
+      if (seen.has(key) || SKIP_EXTRA_KEYS.has(key) || typeof row[key] === 'function') return;
+      seen.add(key);
+      extraCols.push(inferExtraColumnDef(key, exportRows));
+    });
+  });
+
+  return [...baseColumns, ...extraCols];
+}
+
 /**
  * Formats cell values cleanly for Excel sheets.
  */
@@ -59,6 +132,7 @@ export default function ReportExportButton({
   disabled = false,
   className = '',
   onExportAll = null,
+  includeExtraFields = true,
   format = 'xlsx', // 'xlsx' | 'csv'
   children,
 }) {
@@ -94,10 +168,14 @@ export default function ReportExportButton({
         .replace(/\.(xlsx|csv|xls)$/i, '') || 'report';
 
     try {
+      const resolvedColumns = includeExtraFields
+        ? expandExportColumns(columns, exportRows)
+        : columns;
+
       // Build headers & data matrix
-      const headers = columns.map((col) => String(col.label || col.key));
+      const headers = resolvedColumns.map((col) => String(col.label || col.key));
       const rowsMatrix = exportRows.map((row) =>
-        columns.map((col) => formatCellForExcel(col, row))
+        resolvedColumns.map((col) => formatCellForExcel(col, row))
       );
 
       // Create Worksheet
@@ -105,7 +183,7 @@ export default function ReportExportButton({
       const ws = XLSX.utils.aoa_to_sheet(wsData);
 
       // Auto-fit column widths
-      const colWidths = columns.map((col, cIdx) => {
+      const colWidths = resolvedColumns.map((col, cIdx) => {
         let maxLen = String(col.label || col.key).length;
         for (let rIdx = 0; rIdx < Math.min(exportRows.length, 50); rIdx++) {
           const val = rowsMatrix[rIdx]?.[cIdx];

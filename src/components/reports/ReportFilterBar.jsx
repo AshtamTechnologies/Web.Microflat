@@ -4,7 +4,8 @@
  * Renders filter controls dynamically based on the configuration array.
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { financialYearService } from '../../services';
 import { Search, Filter, RotateCcw } from 'lucide-react';
 import {
   Card,
@@ -40,6 +41,47 @@ export default function ReportFilterBar({
   isLoading = false,
   className = '',
 }) {
+  const [financialYears, setFinancialYears] = useState([]);
+  const [isLoadingYears, setIsLoadingYears] = useState(false);
+
+  const needsFinancialYears = useMemo(
+    () => filters.some((filter) =>
+      filter.type === 'financialYear' && !(filter.options && filter.options.length)
+    ),
+    [filters]
+  );
+
+  useEffect(() => {
+    if (!needsFinancialYears) return undefined;
+
+    let isMounted = true;
+    async function loadFinancialYears() {
+      setIsLoadingYears(true);
+      try {
+        const res = await financialYearService.listFinancialYears();
+        const items = Array.isArray(res) ? res : (res?.items || []);
+        if (isMounted) setFinancialYears(items);
+      } catch (error) {
+        console.warn('Failed to fetch financial years for report filters:', error);
+      } finally {
+        if (isMounted) setIsLoadingYears(false);
+      }
+    }
+
+    loadFinancialYears();
+    return () => {
+      isMounted = false;
+    };
+  }, [needsFinancialYears]);
+
+  const fyOptions = useMemo(() => [
+    { value: '', label: 'All Financial Years' },
+    ...financialYears.map((fy) => ({
+      value: String(fy.id ?? fy.financialYearId),
+      label: fy.name || fy.yearName || fy.code || `FY ${fy.id ?? fy.financialYearId}`,
+    })),
+  ], [financialYears]);
+
   const hasActiveFilters = useMemo(() => {
     return Object.values(values || {}).some(
       (v) => v !== '' && v !== null && v !== undefined && v !== false
@@ -133,7 +175,8 @@ export default function ReportFilterBar({
                   size="sm"
                   placeholder={filter.placeholder || filter.label || 'Financial Year'}
                   searchPlaceholder="Search FY..."
-                  options={filter.options || []}
+                  options={filter.options?.length ? filter.options : fyOptions}
+                  disabled={isLoadingYears}
                   value={values[key] ?? ''}
                   onChange={(e) => {
                     const val = e?.target?.value !== undefined ? e.target.value : e;

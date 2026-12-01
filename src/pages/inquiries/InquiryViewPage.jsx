@@ -564,7 +564,8 @@ export default function InquiryViewPage() {
       variantName: item.variantName || item.size || (item.customSize ? `${item.customSize} (Custom)` : ''),
       material: item.material || '',
       finish: item.finish || '',
-      standards: item.standards || '',
+      standards: item.standardCode || item.standards || '',
+      grade: item.gradeCode || item.grade || '',
       options: Array.isArray(item.options) ? item.options : [],
       specification: item.specification || item.Specification || item.notes || '',
       notes: item.notes || '',
@@ -1369,7 +1370,7 @@ export default function InquiryViewPage() {
                           Size / Variant: <span className="font-medium text-heading">{item.variantName || '—'}</span>
                         </div>
                         <div className="text-text-muted text-2xs">
-                          {[item.material, item.finish, item.standards].filter(Boolean).join(' · ')}
+                          {[item.material, item.finish, item.standards, item.grade].filter(Boolean).join(' · ') || '—'}
                         </div>
                         {Array.isArray(item.options) && item.options.length > 0 && (
                           <div className="flex flex-wrap gap-1 pt-1">
@@ -1452,7 +1453,7 @@ export default function InquiryViewPage() {
                               {item.material}
                             </div>
                             <div className="text-2xs text-text-muted truncate">
-                              {[item.finish, item.standards].filter(Boolean).join(' · ')}
+                              {[item.finish, item.standards, item.grade].filter(Boolean).join(' · ') || '—'}
                             </div>
                           </Td>
                           <Td style={{ width: itemWidths.options }} className="text-xs py-2.5">

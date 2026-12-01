@@ -34,6 +34,7 @@ export const INQUIRY_ENDPOINTS = {
   // Product Catalog Picker
   CATALOG: '/api/inquiries/catalog',
   CATALOG_PRODUCT: (productId) => `/api/inquiries/catalog/${cleanId(productId)}`,
+  CATALOG_SPECIFICATION: (productId) => `/api/inquiries/catalog/${cleanId(productId)}/specification`,
 
   // Inquiry Product Lines
   PRODUCTS: (inquiryId) => `/api/inquiries/${cleanId(inquiryId)}/products`,

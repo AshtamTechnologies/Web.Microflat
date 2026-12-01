@@ -117,11 +117,14 @@ const INITIAL_ITEM_ENTRY = {
   quantity: '',
   material: '',
   finish: '',
+  standardId: '',
   standards: '',
+  gradeId: '',
   grade: '',
   flatness: '',
   dimensions: '',
   options: [],
+  selectedOptionIds: [],
   specification: '',
   notes: '',
 };
@@ -574,6 +577,7 @@ export default function InquiryFormPage() {
   const [isItemDrawerOpen, setIsItemDrawerOpen] = useState(false);
   const [itemFieldErrors, setItemFieldErrors] = useState({});
   const inquiryItemErrorCountRef = useRef(0);
+  const specEditedByUserRef = useRef(false);
 
   // Dynamic Product Master, Variants & Options State for Section 3 Drawer
   const [catalogProducts, setCatalogProducts] = useState([]);
@@ -758,42 +762,169 @@ export default function InquiryFormPage() {
   }, []);
 
   const standardOptions = useMemo(() => {
-    const prod = itemFormState.productId ? activeProductObj : null;
-
-    if (prod?.supportedStandards && Array.isArray(prod.supportedStandards) && prod.supportedStandards.length > 0) {
-      return prod.supportedStandards.map((std) => ({
-        value: std,
-        label: std,
-      }));
-    }
-
-    return (Array.isArray(standardsList) ? standardsList : [])
-      .filter((s) => s.isActive !== false)
-      .map((s) => ({
-        value: s.standardCode || String(s.id),
-        label: s.description ? `${s.standardCode} (${s.description})` : s.standardCode,
-      }));
-  }, [itemFormState.productId, activeProductObj, standardsList]);
+    const productStandards = Array.isArray(activeProductObj?.standards) ? activeProductObj.standards : [];
+    return productStandards.map((s) => ({
+      value: String(s.standardId),
+      label: s.description ? `${s.standardCode} (${s.description})` : s.standardCode,
+      standardObj: s,
+    }));
+  }, [activeProductObj]);
 
   const gradeOptions = useMemo(() => {
-    const curStd = String(itemFormState.standards || '').trim();
-    if (!curStd) return [];
-
-    // 1. Try gradeMapping from StandardsContext
-    const matchedMapping = (gradeMapping || []).find((m) =>
-      String(m.standardCode || '').toLowerCase() === curStd.toLowerCase() ||
-      String(m.standardId || '') === curStd
+    if (!itemFormState.standardId) return [];
+    const productStandards = Array.isArray(activeProductObj?.standards) ? activeProductObj.standards : [];
+    const selectedStd = productStandards.find(
+      (s) => String(s.standardId) === String(itemFormState.standardId)
     );
-    if (matchedMapping && Array.isArray(matchedMapping.grades) && matchedMapping.grades.length > 0) {
-      return matchedMapping.grades
-        .filter((g) => g.isGradeActive !== false)
-        .map((g) => ({
-          value: g.gradeCode,
-          label: `${g.gradeCode}${g.description ? ` · ${g.description}` : ''}`,
-        }));
+    if (!selectedStd || !Array.isArray(selectedStd.grades)) return [];
+    return selectedStd.grades.map((g) => ({
+      value: String(g.gradeId),
+      label: g.description ? `${g.gradeCode} · ${g.description}` : g.gradeCode,
+      gradeObj: g,
+    }));
+  }, [activeProductObj, itemFormState.standardId]);
+
+  const refreshSpecification = useCallback(async ({
+    productId,
+    productVariantId,
+    standardId,
+    gradeId,
+    productOptionIds,
+  }) => {
+    const prodIdNum = Number(productId);
+    if (!prodIdNum || isNaN(prodIdNum)) return;
+    try {
+      const res = await inquiryService.getCatalogSpecification(prodIdNum, {
+        productVariantId: productVariantId ? Number(productVariantId) : null,
+        standardId: standardId ? Number(standardId) : null,
+        gradeId: standardId && gradeId ? Number(gradeId) : null,
+        productOptionIds: Array.isArray(productOptionIds) ? productOptionIds : [],
+      });
+      if (!res) return;
+
+      const flatnessSpec = Array.isArray(res.specs)
+        ? res.specs.find((sp) => /flatness/i.test(sp.parameterName || ''))
+        : null;
+      const resolvedFlatness = flatnessSpec
+        ? (flatnessSpec.valueText ||
+            (flatnessSpec.valueDecimal !== null && flatnessSpec.valueDecimal !== undefined
+              ? `${flatnessSpec.valueDecimal}${flatnessSpec.unitSymbol ? ` ${flatnessSpec.unitSymbol}` : ''}`
+              : ''))
+        : '';
+
+      setItemFormState((prev) => {
+        if (String(prev.productId) !== String(productId)) return prev;
+        let nextSpec = prev.specification;
+        if (res.suggestedSpecification) {
+          if (!specEditedByUserRef.current || !prev.specification?.trim()) {
+            nextSpec = res.suggestedSpecification;
+          } else if (
+            prev.specification !== res.suggestedSpecification &&
+            window.confirm('Replace your edited specification with the updated specification template?')
+          ) {
+            nextSpec = res.suggestedSpecification;
+            specEditedByUserRef.current = false;
+          }
+        }
+        return {
+          ...prev,
+          flatness: resolvedFlatness || prev.flatness,
+          specification: nextSpec,
+        };
+      });
+    } catch (err) {
+      console.warn('Could not resolve product specification:', err);
     }
-    return [];
-  }, [itemFormState.standards, gradeMapping]);
+  }, []);
+
+  // Sync standard/grade IDs & variant details once catalog product detail finishes loading
+  useEffect(() => {
+    if (!isItemDrawerOpen || !itemFormState.productId) return;
+    const detail = productDetailsMap[itemFormState.productId];
+    if (!detail) return;
+
+    const detailStandards = Array.isArray(detail.standards) ? detail.standards : [];
+    const detailVariants = Array.isArray(detail.variants) ? detail.variants : [];
+    const matchedVariant = itemFormState.variantId
+      ? detailVariants.find((v) => String(v.productVariantId ?? v.id) === String(itemFormState.variantId))
+      : null;
+
+    setItemFormState((prev) => {
+      if (String(prev.productId) !== String(detail.productId ?? itemFormState.productId)) return prev;
+
+      let nextStandardId = prev.standardId ? String(prev.standardId) : '';
+      let nextStandards = prev.standards || '';
+      let nextGradeId = prev.gradeId ? String(prev.gradeId) : '';
+      let nextGrade = prev.grade || '';
+      let changed = false;
+
+      if (detailStandards.length > 0) {
+        if (!nextStandardId) {
+          const matchedStd = nextStandards
+            ? detailStandards.find((s) => String(s.standardCode || '').toLowerCase() === nextStandards.toLowerCase())
+            : detail.defaultStandardId
+              ? detailStandards.find((s) => String(s.standardId) === String(detail.defaultStandardId))
+              : null;
+          if (matchedStd) {
+            nextStandardId = String(matchedStd.standardId);
+            nextStandards = matchedStd.standardCode || '';
+            changed = true;
+          }
+        } else if (!nextStandards) {
+          const matchedStd = detailStandards.find((s) => String(s.standardId) === nextStandardId);
+          if (matchedStd) {
+            nextStandards = matchedStd.standardCode || '';
+            changed = true;
+          }
+        }
+
+        if (nextStandardId) {
+          const stdObj = detailStandards.find((s) => String(s.standardId) === nextStandardId);
+          const stdGrades = Array.isArray(stdObj?.grades) ? stdObj.grades : [];
+          if (!nextGradeId && nextGrade) {
+            const matchedG = stdGrades.find((g) => String(g.gradeCode || '').toLowerCase() === nextGrade.toLowerCase());
+            if (matchedG) {
+              nextGradeId = String(matchedG.gradeId);
+              nextGrade = matchedG.gradeCode || '';
+              changed = true;
+            }
+          } else if (nextGradeId && !nextGrade) {
+            const matchedG = stdGrades.find((g) => String(g.gradeId) === nextGradeId);
+            if (matchedG) {
+              nextGrade = matchedG.gradeCode || '';
+              changed = true;
+            }
+          }
+        }
+      }
+
+      const nextDims = prev.dimensions || matchedVariant?.variantDetails || matchedVariant?.variantName || matchedVariant?.size || '';
+      const nextMat = prev.material || detail.materialName || '';
+      const nextFin = prev.finish || detail.finishType || '';
+      const nextVarName = prev.variantName || matchedVariant?.variantDetails || matchedVariant?.variantName || matchedVariant?.variantCode || '';
+      if (
+        nextDims !== prev.dimensions ||
+        nextMat !== prev.material ||
+        nextFin !== prev.finish ||
+        nextVarName !== prev.variantName
+      ) {
+        changed = true;
+      }
+
+      if (!changed) return prev;
+      return {
+        ...prev,
+        standardId: nextStandardId,
+        standards: nextStandards,
+        gradeId: nextGradeId,
+        grade: nextGrade,
+        dimensions: nextDims,
+        material: nextMat,
+        finish: nextFin,
+        variantName: nextVarName,
+      };
+    });
+  }, [isItemDrawerOpen, itemFormState.productId, itemFormState.variantId, productDetailsMap]);
 
   const catalogVariantOptions = useMemo(() => {
     if (!itemFormState.productId) return [];
@@ -944,18 +1075,30 @@ export default function InquiryFormPage() {
     setItemFormState((prev) => ({
       ...prev,
       selectedOptionIds: nextOptionIds,
+      options: nextOptions,
     }));
-    handleItemFieldChange('options', nextOptions);
+
+    if (itemFormState.productId) {
+      refreshSpecification({
+        productId: itemFormState.productId,
+        productVariantId: itemFormState.variantId,
+        standardId: itemFormState.standardId,
+        gradeId: itemFormState.gradeId,
+        productOptionIds: nextOptionIds,
+      });
+    }
   };
 
   const handleOpenAddItemDrawer = () => {
     resetItemForm();
+    specEditedByUserRef.current = false;
     setIsItemDrawerOpen(true);
   };
 
   const handleItemFieldChange = (field, value) => {
     if (field === 'categoryId') {
       const catObj = categories.find((c) => String(c.categoryId || c.id) === String(value));
+      specEditedByUserRef.current = false;
       setItemFormState((prev) => ({
         ...prev,
         categoryId: value ? Number(value) : '',
@@ -966,11 +1109,13 @@ export default function InquiryFormPage() {
         variantName: '',
         itemCode: '',
         dimensions: '',
+        standardId: '',
+        standards: '',
+        gradeId: '',
         grade: '',
         flatness: '',
         material: '',
         finish: '',
-        standards: '',
         options: [],
         selectedOptionIds: [],
         specification: '',
@@ -980,6 +1125,12 @@ export default function InquiryFormPage() {
       const catObj = prod
         ? (catalogCategoryOptions.find((c) => String(c.value) === String(prod.categoryId)) || null)
         : null;
+      const cachedDetail = prod?.productId ? productDetailsMap[prod.productId] : null;
+      const cachedStandards = Array.isArray(cachedDetail?.standards) ? cachedDetail.standards : [];
+      const defaultStd = cachedDetail?.defaultStandardId
+        ? cachedStandards.find((s) => String(s.standardId) === String(cachedDetail.defaultStandardId))
+        : null;
+      specEditedByUserRef.current = false;
 
       setItemFormState((prev) => ({
         ...prev,
@@ -987,7 +1138,9 @@ export default function InquiryFormPage() {
         productName: prod?.productName || '',
         categoryId: prod?.categoryId ?? prev.categoryId,
         categoryName: catObj?.label || prod?.categoryName || prev.categoryName,
-        standards: prod?.standardCode || '',
+        standardId: defaultStd ? String(defaultStd.standardId) : '',
+        standards: defaultStd ? (defaultStd.standardCode || '') : '',
+        gradeId: '',
         grade: '',
         variantId: '',
         variantName: '',
@@ -1001,31 +1154,52 @@ export default function InquiryFormPage() {
         technicalDetails: prod?.description || prod?.standardInfo || '',
         specification: prod?.suggestedSpecification || '',
       }));
-    } else if (field === 'standards') {
-      setItemFormState((prev) => ({
-        ...prev,
-        standards: value || '',
-        grade: '',
-        flatness: '',
-      }));
-    } else if (field === 'grade') {
-      // Recalculate flatness with the new grade using the currently selected variant
-      const gradeProd = mergedCatalogProducts.find((p) => String(p.id) === String(itemFormState.productId));
-      const gradeVars = productVariantsMap[itemFormState.productId] || [];
-      const gradeVariant =
-        gradeVars.find((v) => String(v.productVariantId ?? v.id) === String(itemFormState.variantId)) ||
-        gradeProd?.variants?.find((v) => String(v.productVariantId ?? v.id) === String(itemFormState.variantId)) ||
-        null;
-      const gradeDims = parseDimensionsFromVariant(gradeVariant);
-      const recalculatedFlatness = gradeVariant && value && itemFormState.standards
-        ? resolveFlatnessTolerance(gradeDims.length, gradeDims.width, itemFormState.standards, value)
-        : null;
+    } else if (field === 'standardId') {
+      const productStandards = Array.isArray(activeProductObj?.standards) ? activeProductObj.standards : [];
+      const stdObj = productStandards.find((s) => String(s.standardId) === String(value));
+      const nextStandardId = value ? String(value) : '';
+      const nextStandardCode = stdObj?.standardCode || '';
 
       setItemFormState((prev) => ({
         ...prev,
-        grade: value || '',
-        flatness: recalculatedFlatness,
+        standardId: nextStandardId,
+        standards: nextStandardCode,
+        gradeId: '',
+        grade: '',
+        flatness: '',
       }));
+
+      if (itemFormState.productId) {
+        refreshSpecification({
+          productId: itemFormState.productId,
+          productVariantId: itemFormState.variantId,
+          standardId: nextStandardId,
+          gradeId: null,
+          productOptionIds: itemFormState.selectedOptionIds,
+        });
+      }
+    } else if (field === 'gradeId') {
+      const productStandards = Array.isArray(activeProductObj?.standards) ? activeProductObj.standards : [];
+      const selectedStd = productStandards.find((s) => String(s.standardId) === String(itemFormState.standardId));
+      const gradeObj = (selectedStd?.grades || []).find((g) => String(g.gradeId) === String(value));
+      const nextGradeId = value ? String(value) : '';
+      const nextGradeCode = gradeObj?.gradeCode || '';
+
+      setItemFormState((prev) => ({
+        ...prev,
+        gradeId: nextGradeId,
+        grade: nextGradeCode,
+      }));
+
+      if (itemFormState.productId) {
+        refreshSpecification({
+          productId: itemFormState.productId,
+          productVariantId: itemFormState.variantId,
+          standardId: itemFormState.standardId,
+          gradeId: nextGradeId,
+          productOptionIds: itemFormState.selectedOptionIds,
+        });
+      }
     } else if (field === 'variantId') {
       const prod = mergedCatalogProducts.find((p) => String(p.id) === String(itemFormState.productId));
       const dynamicVars = productVariantsMap[itemFormState.productId] || [];
@@ -1036,26 +1210,34 @@ export default function InquiryFormPage() {
 
       const variantName = variant?.variantDetails || variant?.variantName || variant?.name || variant?.size || '';
       const dimensions = variant?.dimensions || variant?.size || variantName;
-      const standard = variant?.standardCode || variant?.standardName || itemFormState.standards || '';
-      const grade = variant?.gradeCode || variant?.gradeName || itemFormState.grade || '';
-      const dims = parseDimensionsFromVariant(variant);
-      const calculatedFlatness = variant && standard && grade
-        ? resolveFlatnessTolerance(dims.length, dims.width, standard, grade)
-        : null;
+      const nextVariantId = variant?.productVariantId ?? variant?.id ?? null;
 
       setItemFormState((prev) => ({
         ...prev,
-        variantId: variant?.productVariantId ?? variant?.id ?? null,
+        variantId: nextVariantId,
         variantName,
         dimensions,
-        flatness: calculatedFlatness,
         material: variant?.materialName || prod?.materialName || '',
         finish: variant?.finishType || prod?.finishType || '',
-        standards: standard,
-        grade,
         technicalDetails: variant?.technicalDetails || variant?.description || prod?.standardInfo || '',
         itemCode: variant?.variantCode || prod?.productCode || '',
-        specification: variant?.suggestedSpecification || prod?.suggestedSpecification || '',
+        specification: prev.specification || variant?.suggestedSpecification || prod?.suggestedSpecification || '',
+      }));
+
+      if (itemFormState.productId && nextVariantId) {
+        refreshSpecification({
+          productId: itemFormState.productId,
+          productVariantId: nextVariantId,
+          standardId: itemFormState.standardId,
+          gradeId: itemFormState.gradeId,
+          productOptionIds: itemFormState.selectedOptionIds,
+        });
+      }
+    } else if (field === 'specification') {
+      specEditedByUserRef.current = true;
+      setItemFormState((prev) => ({
+        ...prev,
+        specification: value,
       }));
     } else if (field === 'options') {
       setItemFormState((prev) => ({
@@ -1103,6 +1285,7 @@ export default function InquiryFormPage() {
     setItemFormState({ ...INITIAL_ITEM_ENTRY });
     setIsItemDrawerOpen(false);
     inquiryItemErrorCountRef.current = 0;
+    specEditedByUserRef.current = false;
   };
 
   const handleAddOrUpdateItem = (e) => {
@@ -1137,7 +1320,11 @@ export default function InquiryFormPage() {
       dimensions: itemFormState.dimensions || '',
       material: itemFormState.material || '',
       finish: itemFormState.finish || '',
+      standardId: itemFormState.productId && itemFormState.standardId ? Number(itemFormState.standardId) : null,
+      standardCode: itemFormState.standards || '',
       standards: itemFormState.standards || '',
+      gradeId: itemFormState.productId && itemFormState.standardId && itemFormState.gradeId ? Number(itemFormState.gradeId) : null,
+      gradeCode: itemFormState.grade || '',
       grade: itemFormState.grade || '',
       flatness: itemFormState.flatness || '',
       options: itemFormState.options || [],
@@ -1195,14 +1382,15 @@ export default function InquiryFormPage() {
     let resolvedCategoryId = item.categoryId || (matchedProduct?.categoryId ? String(matchedProduct.categoryId) : '');
     let resolvedCategoryName = item.categoryName || matchedProduct?.categoryName || '';
 
-    let resolvedStd = item.standards || item.standard || item.standardCode || item.manufacturingStandard || '';
-    let resolvedGrade = item.grade || item.gradeCode || '';
+    let resolvedStd = item.standardCode || item.standards || item.standard || item.manufacturingStandard || '';
+    let resolvedStdId = item.standardId ? String(item.standardId) : '';
+    let resolvedGrade = item.gradeCode || item.grade || '';
+    let resolvedGradeId = item.gradeId ? String(item.gradeId) : '';
 
     const spec = item.specification || item.notes || '';
     if (!resolvedStd && spec) {
-      const stdMatch = spec.match(/\b(DIN[- ]?\d+|IS[- ]?\d+|BS[- ]?\d+|ASME|JIS)\b/i);
+      const stdMatch = spec.match(/\b(DIN[- ]?\d+|IS[- ]?\d+(?:-\d+)?|BS[- ]?\d+|ASME|JIS)\b/i);
       if (stdMatch) resolvedStd = stdMatch[1];
-      else if (matchedProduct?.standardInfo) resolvedStd = matchedProduct.standardInfo;
     }
     if (!resolvedGrade && spec) {
       const grdMatch = spec.match(/\b(Gr(?:ade)?[- ]?[0-3I|IV]+)\b/i);
@@ -1233,6 +1421,7 @@ export default function InquiryFormPage() {
 
     setEditingItemId(id);
     setItemFieldErrors({});
+    specEditedByUserRef.current = Boolean(item.specification && String(item.specification).trim());
     setItemFormState({
       prItemId: item.prItemId ?? item.id ?? null,
       categoryId: resolvedCategoryId,
@@ -1244,7 +1433,9 @@ export default function InquiryFormPage() {
       dimensions: resolvedDims,
       material: resolvedMaterial,
       finish: resolvedFinish,
+      standardId: resolvedStdId,
       standards: resolvedStd,
+      gradeId: resolvedGradeId,
       grade: resolvedGrade,
       flatness: resolvedFlatness,
       options: Array.isArray(item.options) ? item.options.map((option) => typeof option === 'string' ? option : option.optionName || '') : [],
@@ -2514,7 +2705,7 @@ export default function InquiryFormPage() {
                                   {item.material || '—'}
                                 </div>
                                 <div className="text-2xs text-text-muted truncate">
-                                  {[item.finish, item.standards].filter(Boolean).join(' · ') || '—'}
+                                  {[item.finish, item.standardCode || item.standards, item.gradeCode || item.grade].filter(Boolean).join(' · ') || '—'}
                                 </div>
                               </Td>
                               <Td className="text-xs">
@@ -2608,7 +2799,7 @@ export default function InquiryFormPage() {
                               Size / Variant: <span className="font-medium text-heading">{item.variantName || '—'}</span>
                             </div>
                             <div className="text-text-muted text-2xs">
-                              Material: {item.material || '—'} · {[item.finish, item.standards].filter(Boolean).join(' · ') || '—'}
+                              Material: {item.material || '—'} · {[item.finish, item.standardCode || item.standards, item.gradeCode || item.grade].filter(Boolean).join(' · ') || '—'}
                             </div>
                             {Array.isArray(item.options) && item.options.length > 0 && (
                               <div className="flex flex-wrap gap-1 pt-1">
@@ -2728,29 +2919,32 @@ export default function InquiryFormPage() {
                   onChange={(e) => handleItemFieldChange('productId', e.target.value)}
                 />
 
-                {/* Manufacturing Standard */}
-                <SearchableSelect
-                  id="drawer-item-standard"
-                  label="Manufacturing Standard"
-                  options={standardOptions}
-                  value={itemFormState.standards || ''}
-                  placeholder={!itemFormState.productId ? 'Select product first' : 'Select standard...'}
-                  searchPlaceholder="Search standard..."
-                  disabled={!itemFormState.productId}
-                  onChange={(e) => handleItemFieldChange('standards', e.target.value)}
-                />
+                {/* Manufacturing Standard (hidden for custom items or products with no standards) */}
+                {itemFormState.productId && standardOptions.length > 0 && (
+                  <>
+                    <SearchableSelect
+                      id="drawer-item-standard"
+                      label="Manufacturing Standard"
+                      options={standardOptions}
+                      value={itemFormState.standardId ? String(itemFormState.standardId) : ''}
+                      placeholder="Select standard..."
+                      searchPlaceholder="Search standard..."
+                      onChange={(e) => handleItemFieldChange('standardId', e.target.value)}
+                    />
 
-                {/* Grade / Accuracy */}
-                <SearchableSelect
-                  id="drawer-item-grade"
-                  label="Grade / Accuracy"
-                  options={gradeOptions}
-                  value={itemFormState.grade || ''}
-                  placeholder={!itemFormState.productId ? 'Select product first' : !itemFormState.standards ? 'Select standard first' : 'Select grade...'}
-                  searchPlaceholder="Search grade..."
-                  disabled={!itemFormState.productId || !itemFormState.standards}
-                  onChange={(e) => handleItemFieldChange('grade', e.target.value)}
-                />
+                    {/* Grade / Accuracy */}
+                    <SearchableSelect
+                      id="drawer-item-grade"
+                      label="Grade / Accuracy"
+                      options={gradeOptions}
+                      value={itemFormState.gradeId ? String(itemFormState.gradeId) : ''}
+                      placeholder={!itemFormState.standardId ? 'Select standard first' : 'Select grade...'}
+                      searchPlaceholder="Search grade..."
+                      disabled={!itemFormState.standardId || gradeOptions.length === 0}
+                      onChange={(e) => handleItemFieldChange('gradeId', e.target.value)}
+                    />
+                  </>
+                )}
 
                 {/* Size / Variant */}
                 <SearchableSelect

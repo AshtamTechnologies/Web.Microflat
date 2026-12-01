@@ -10,19 +10,9 @@ import {
   ArrowLeft,
   RefreshCw,
   AlertCircle,
-  BarChart2,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
 
-import { PageHeader, Button, Card } from '../../components/ui';
+import { PageHeader, Button, Card, Badge } from '../../components/ui';
 import { IconChartBar } from '../../constants/icons';
 import {
   ReportFilterBar,
@@ -32,6 +22,7 @@ import {
 } from '../../components/reports';
 import { REPORT_CONFIGS } from './reportConfigs';
 import { MERGED_REPORT_CONFIGS } from './mergedReportConfigs';
+import { SHOW_REPORT_DEBUG_BADGES, getReportDebugMeta } from './reportDebugMeta';
 
 /**
  * Derives column definitions automatically from row data if config is not available.
@@ -153,7 +144,7 @@ export default function ReportViewPage() {
     setPageNumber(newPage);
   };
 
-  // Safely extract table items, totalCount, and KPI summaries
+  // Safely extract paginated tableData, totalCount, and KPI summaries
   const { tableData, totalCount, summaryData } = useMemo(() => {
     if (!rawResponse) return { tableData: [], totalCount: 0, summaryData: null };
 
@@ -196,39 +187,6 @@ export default function ReportViewPage() {
     return config?.exportColumns || columns;
   }, [config, columns]);
 
-  // Chart data extraction (for visual reports like sales-funnel, lead-source, or scorecard)
-  const chartData = useMemo(() => {
-    if (!config?.hasChart || !Array.isArray(tableData) || tableData.length === 0) return null;
-    return tableData.map((row) => {
-      const name =
-        (config.chartNameKey && row[config.chartNameKey]) ||
-        row.userName ||
-        row.sourceName ||
-        row.stage ||
-        row.source ||
-        row.salespersonName ||
-        row.name ||
-        'Item';
-
-      const val =
-        (config.chartValueKey && row[config.chartValueKey] !== undefined ? row[config.chartValueKey] : null) ??
-        row.orderValue ??
-        row.value ??
-        row.totalValue ??
-        row.totalSalesValue ??
-        row.count ??
-        0;
-
-      const count = Number(row.count ?? row.inquiries ?? row.inquiriesCount ?? row.orders ?? 0);
-
-      return {
-        name,
-        value: Number(val) || 0,
-        count,
-      };
-    });
-  }, [config, tableData]);
-
   // Fetch full dataset for export (all pages)
   const handleExportAll = useCallback(async () => {
     if (!config?.fetchFn) return tableData;
@@ -259,31 +217,53 @@ export default function ReportViewPage() {
 
   return (
     <div className="w-full space-y-6 pb-12">
-      {/* Page Header with Export CSV / Excel Button */}
+      {/* Page Header */}
       <PageHeader
         title={reportTitle}
         subtitle={config?.subtitle || 'Detailed analytical reporting breakdown.'}
         icon={<IconChartBar size={24} className="text-primary" />}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate('/reports')}
-              icon={<ArrowLeft size={16} />}
-            >
-              Back to Reports
-            </Button>
-            <ReportExportButton
-              data={tableData}
-              columns={exportColumns}
-              filename={`${slug}-report`}
-              disabled={isLoading || tableData.length === 0}
-              onExportAll={handleExportAll}
-            />
-          </div>
-        }
       />
+
+      {SHOW_REPORT_DEBUG_BADGES && (() => {
+        const meta = getReportDebugMeta(slug);
+        if (!meta) return null;
+        const isMerged = meta.mode.startsWith('Merged');
+        return (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-surface/60 px-3 py-2 text-xs">
+            <span className="font-semibold text-text-muted">QA Source:</span>
+            <Badge variant={isMerged ? 'info' : 'active'} size="sm">
+              {meta.mode}
+            </Badge>
+            {meta.sources.map((src) => (
+              <span
+                key={src}
+                className="rounded bg-card px-2 py-0.5 font-mono text-[11px] text-heading border border-border/70"
+              >
+                /api/reports/{src}
+              </span>
+            ))}
+          </div>
+        );
+      })()}
+
+      {/* Action Bar: Back to Reports (left) aligned with Export Excel (right) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => navigate('/reports')}
+          icon={<ArrowLeft size={16} />}
+        >
+          Back to Reports
+        </Button>
+        <ReportExportButton
+          data={tableData}
+          columns={exportColumns}
+          filename={`${slug}-report`}
+          disabled={isLoading || tableData.length === 0}
+          onExportAll={handleExportAll}
+        />
+      </div>
 
       {/* Date & Time Filter Bar */}
       {config?.filters && config.filters.length > 0 && (
@@ -299,33 +279,6 @@ export default function ReportViewPage() {
       {/* KPI Metric Summary Cards */}
       {!config?.hideSummaryCards && summaryData && summaryData.length > 0 && (
         <ReportSummaryCards summary={summaryData} isLoading={isLoading} />
-      )}
-
-      {/* Visual Chart View (for Funnel & Scorecards) */}
-      {config?.hasChart && chartData && chartData.length > 0 && !isLoading && (
-        <Card padding="md" className="border border-border bg-card shadow-2xs">
-          <div className="flex items-center gap-2 mb-4">
-            <BarChart2 size={16} className="text-primary" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-heading">
-              {config?.chartTitle || 'Visual Metric Breakdown'}
-            </h4>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip
-                  formatter={(val) =>
-                    typeof val === 'number' ? `₹${val.toLocaleString('en-IN')}` : val
-                  }
-                />
-                <Bar dataKey="value" fill="currentColor" className="text-primary" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
       )}
 
       {/* Error State with Retry Button */}
@@ -365,6 +318,7 @@ export default function ReportViewPage() {
           onPageChange={handlePageChange}
           isLoading={isLoading}
           reportTitle={reportTitle}
+          reportSlug={slug}
           emptyMessage={`No records found in ${reportTitle} for the selected filter criteria.`}
         />
       )}

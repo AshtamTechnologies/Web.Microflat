@@ -13,13 +13,14 @@ import {
   Search,
   FileText,
 } from 'lucide-react';
-import { PageHeader, Card, Button, Input } from '../../components/ui';
+import { PageHeader, Card, Button, Input, Badge } from '../../components/ui';
 import { IconChartBar } from '../../constants/icons';
 import { useAuthContext } from '../../context/AuthContext';
 import { hasRolePermission } from '../../constants/roles';
 import { reportService } from '../../services';
 import { REPORT_CONFIGS } from './reportConfigs';
 import { MERGED_REPORT_CARDS } from './mergedReportConfigs';
+import { SHOW_REPORT_DEBUG_BADGES, getReportDebugMeta } from './reportDebugMeta';
 
 const SHOW_LEGACY_CATALOG = false;
 
@@ -174,14 +175,14 @@ export default function ReportsHubPage() {
   return (
     <div className="w-full space-y-6 pb-12">
       <PageHeader
-        title="Merged Reports Hub"
-        subtitle="Interconnected command centers combining live operational, commercial, and governance data."
+        title="Reports"
+        subtitle="Operational, commercial, project, and governance reports across live ERP modules."
         icon={<IconChartBar size={24} className="text-primary" />}
         actions={
           <div className="w-full sm:w-64">
             <Input
               size="sm"
-              placeholder="Search merged reports..."
+              placeholder="Search reports..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               leftIcon={<Search size={14} className="text-text-muted" />}
@@ -198,7 +199,7 @@ export default function ReportsHubPage() {
               {area}
             </h3>
             <span className="text-2xs text-text-muted font-mono">
-              {mergedGroups[area].length} {mergedGroups[area].length === 1 ? 'command center' : 'command centers'}
+              {mergedGroups[area].length} {mergedGroups[area].length === 1 ? 'report' : 'reports'}
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -207,19 +208,52 @@ export default function ReportsHubPage() {
                 key={report.id}
                 padding="md"
                 className="flex flex-col justify-between border border-border bg-card hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
-                onClick={() => navigate(`/reports/merged/${report.id}`)}
+                onClick={() => navigate(report.path || `/reports/merged/${report.id}`)}
               >
                 <div>
-                  <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">
-                    {report.title}
-                  </h4>
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">
+                      {report.title}
+                    </h4>
+                    {SHOW_REPORT_DEBUG_BADGES && (() => {
+                      const meta = getReportDebugMeta(report.id);
+                      if (!meta) return null;
+                      const isMerged = meta.mode.startsWith('Merged');
+                      return (
+                        <Badge variant={isMerged ? 'info' : 'active'} size="sm" className="shrink-0">
+                          {isMerged ? 'Merged' : 'Direct API'}
+                        </Badge>
+                      );
+                    })()}
+                  </div>
                   <p className="text-xs text-text-muted leading-relaxed line-clamp-2 mt-1.5">
                     {report.description}
                   </p>
+                  {SHOW_REPORT_DEBUG_BADGES && (() => {
+                    const meta = getReportDebugMeta(report.id);
+                    if (!meta) return null;
+                    return (
+                      <div className="mt-2.5 flex flex-wrap gap-1">
+                        {meta.sources.map((src) => (
+                          <span
+                            key={src}
+                            className="inline-block rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text-muted border border-border/60"
+                          >
+                            API: {src}
+                          </span>
+                        ))}
+                        {meta.hasFrontendCalc && (
+                          <span className="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                            + Frontend Calc
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-end text-2xs">
                   <span className="text-primary font-medium flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                    Open Command Center <ChevronRight size={14} />
+                    Open Report <ChevronRight size={14} />
                   </span>
                 </div>
               </Card>
@@ -232,9 +266,9 @@ export default function ReportsHubPage() {
         <Card padding="lg" className="border border-border bg-card text-center py-12">
           <div className="max-w-sm mx-auto space-y-2">
             <FileText size={32} className="mx-auto text-text-muted/60" />
-            <h3 className="text-sm font-semibold text-heading">No Merged Reports Found</h3>
+            <h3 className="text-sm font-semibold text-heading">No Reports Found</h3>
             <p className="text-xs text-text-muted">
-              {searchQuery ? `No reports matched "${searchQuery}". Try a different keyword.` : 'No merged reports are available for your user account.'}
+              {searchQuery ? `No reports matched "${searchQuery}". Try a different keyword.` : 'No reports are available for your user account.'}
             </p>
           </div>
         </Card>
