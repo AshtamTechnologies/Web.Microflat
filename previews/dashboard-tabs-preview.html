@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MicroFlat ERP — Multi-Tab Dashboard Preview</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --border: #e2e8f0;
+      --text: #334155;
+      --text-muted: #64748b;
+      --heading: #0f172a;
+      --primary: #0076ba;
+      --primary-hover: #005e96;
+      --on-primary: #ffffff;
+      --green: #16a34a;
+      --red: #dc2626;
+      --amber: #d97706;
+      --purple: #7c3aed;
+      --slate: #94a3b8;
+      --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      background: var(--surface);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-wrap { max-width: 1400px; margin: 0 auto; padding: 20px 24px 48px; }
+    .space-y-4 > * + * { margin-top: 16px; }
+
+    .preview-banner {
+      border: 1px solid #fde68a;
+      background: #fffbeb;
+      color: #92400e;
+      font-size: 12px;
+      padding: 7px 12px;
+      border-radius: 6px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar h1 { margin: 0; font-size: 20px; font-weight: 600; color: var(--heading); line-height: 1.25; }
+    .topbar p { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn-outline {
+      height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px;
+      font-size: 13px; font-family: inherit; background: var(--bg); color: var(--heading);
+      border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+    }
+    .btn-outline:hover { border-color: rgba(0, 118, 186, 0.6); }
+    .btn-icon { width: 36px; padding: 0; justify-content: center; color: var(--text-muted); }
+    .btn-primary {
+      height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+      font-size: 13px; font-weight: 500; font-family: inherit; background: var(--primary);
+      color: var(--on-primary); border: 1px solid var(--primary); border-radius: 6px; cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .updated-text { font-size: 11px; color: var(--text-muted); }
+
+    .dropdown { position: relative; }
+    .dropdown-menu {
+      position: absolute; right: 0; top: calc(100% + 4px); min-width: 196px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+      box-shadow: 0 10px 25px -5px rgba(0,0,0,0.12), 0 8px 10px -6px rgba(0,0,0,0.08);
+      padding: 4px 0; z-index: 30; display: none;
+    }
+    .dropdown-menu.open { display: block; }
+    .dropdown-item {
+      width: 100%; text-align: left; padding: 7px 12px; font-size: 13px; font-family: inherit;
+      background: transparent; border: 0; color: var(--heading); cursor: pointer;
+    }
+    .dropdown-item:hover { background: var(--surface); }
+    .dropdown-item.active { color: var(--primary); font-weight: 500; }
+
+    /* Tab bar */
+    .tab-bar { border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .tab-nav { display: flex; gap: 4px; min-width: max-content; }
+    .tab-btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px;
+      font-size: 13px; font-family: inherit; background: transparent; border: 0;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text-muted);
+      cursor: pointer; transition: color 150ms ease, border-color 150ms ease;
+    }
+    .tab-btn:hover { color: var(--heading); }
+    .tab-btn.active { border-bottom-color: var(--primary); color: var(--primary); font-weight: 500; }
+
+    /* Grids */
+    .kpi-grid { display: grid; gap: 12px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .kpi-grid.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .kpi-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .span-2 { grid-column: span 2 / span 2; }
+
+    @media (max-width: 1279px) {
+      .kpi-grid, .kpi-grid.cols-5, .kpi-grid.cols-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-3.xl-collapse { grid-template-columns: 1fr; }
+      .grid-3.xl-collapse .span-2 { grid-column: span 1; }
+    }
+    @media (max-width: 1023px) {
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .grid-3 .span-2 { grid-column: span 1; }
+    }
+    @media (max-width: 767px) {
+      .kpi-grid, .kpi-grid.cols-5, .kpi-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .updated-text { display: none; }
+    }
+
+    /* Cards */
+    .card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .card-header {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      padding: 14px 16px 12px; border-bottom: 1px solid rgba(226, 232, 240, 0.75);
+    }
+    .card-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--heading); line-height: 1.25; }
+    .card-subtitle { margin: 2px 0 0; font-size: 11px; color: var(--text-muted); }
+    .card-action {
+      font-size: 12px; font-weight: 500; color: var(--primary); background: none; border: 0;
+      padding: 0; display: inline-flex; align-items: center; gap: 2px; cursor: pointer; white-space: nowrap; font-family: inherit;
+    }
+    .card-action:hover { text-decoration: underline; }
+    .card-body { padding: 16px; }
+    .card-body.no-pad { padding: 0; }
+
+    .kpi-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 16px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .kpi-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .kpi-value { font-size: 24px; font-weight: 600; color: var(--heading); letter-spacing: -0.02em; line-height: 1; }
+    .kpi-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .chip {
+      display: inline-block; padding: 2px 8px; border-radius: 9999px; border: 1px solid transparent;
+      font-size: 11px; font-weight: 500; white-space: nowrap;
+    }
+    .chip-sky { background: #f0f9ff; color: #0369a1; border-color: #bae6fd; }
+    .chip-amber { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .chip-emerald { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .chip-red { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+
+    .bar-track { height: 6px; border-radius: 9999px; background: var(--surface); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 9999px; }
+
+    .stack-list { list-style: none; margin: 0; padding: 0; }
+    .stack-list > li + li { margin-top: 12px; }
+    .divide-list { list-style: none; margin: 0; padding: 0; }
+    .divide-list > li + li { border-top: 1px solid rgba(226, 232, 240, 0.65); }
+    .task-item { display: flex; align-items: flex-start; gap: 12px; padding: 10px 16px; cursor: pointer; }
+    .task-item:hover { background: rgba(248, 250, 252, 0.7); }
+
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    thead tr { text-align: left; color: var(--text-muted); background: rgba(248, 250, 252, 0.7); }
+    th { font-weight: 500; padding: 8px 14px; }
+    td { padding: 10px 14px; color: var(--heading); }
+    tbody tr { border-top: 1px solid rgba(226, 232, 240, 0.65); cursor: pointer; }
+    tbody tr:hover { background: rgba(248, 250, 252, 0.7); }
+    .text-right { text-align: right; }
+    .nowrap { white-space: nowrap; }
+    .link-code { font-weight: 600; color: var(--primary); }
+    .muted { color: var(--text-muted); }
+    .strong { font-weight: 500; }
+
+    .data-source { font-size: 11px; color: var(--text-muted); padding-top: 4px; }
+    .chart-wrap { position: relative; }
+    .chart-tooltip {
+      position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 10px; font-size: 12px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); display: none; z-index: 20; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap space-y-4">
+    <div class="preview-banner">
+      Design preview (multi-tab) — static sample data, for approval only. The live dashboard is still at <strong>/dashboard</strong>.
+    </div>
+
+    <!-- Top bar -->
+    <div class="topbar">
+      <div>
+        <h1>Dashboard</h1>
+        <p>Good morning — here is how the business is doing.</p>
+      </div>
+      <div class="topbar-actions">
+        <div class="dropdown">
+          <button type="button" class="btn-outline" id="periodBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span id="periodLabel">FY 2026-27</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dropdown-menu" id="periodMenu"></div>
+        </div>
+
+        <button type="button" class="btn-outline btn-icon" title="Refresh" onclick="location.reload()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
+        <span class="updated-text">Updated 10:42 AM</span>
+
+        <div class="dropdown">
+          <button type="button" class="btn-primary" id="newBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            New
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dropdown-menu" id="newMenu"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab bar -->
+    <div class="tab-bar">
+      <nav class="tab-nav" id="tabNav" role="tablist"></nav>
+    </div>
+
+    <!-- Active Tab View -->
+    <div id="tabContent" class="space-y-4"></div>
+  </div>
+
+  <script>
+    const BRAND = '#0076BA', GREEN = '#16A34A', RED = '#DC2626', AMBER = '#D97706', PURPLE = '#7C3AED', SLATE = '#94A3B8';
+    const PERIODS = ['This Month', 'Last Month', 'This Quarter', 'FY 2026-27', 'Custom Range'];
+    const NEW_ITEMS = ['New Inquiry', 'New Quotation', 'New Purchase Requisition', 'Add Vendor', 'Schedule Meeting'];
+
+    const TABS = [
+      { id: 'sales', label: 'Sales & CRM', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>` },
+      { id: 'orders', label: 'Orders & Delivery', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>` },
+      { id: 'clients', label: 'Clients', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>` },
+      { id: 'work', label: 'My Work', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>` },
+    ];
+
+    const REVENUE = [
+      { m: 'Apr', v: 148 }, { m: 'May', v: 172 }, { m: 'Jun', v: 156 }, { m: 'Jul', v: 201 },
+      { m: 'Aug', v: 188 }, { m: 'Sep', v: 236 }, { m: 'Oct', v: 219 }, { m: 'Nov', v: 264 },
+    ];
+
+    const FUNNEL = [
+      { stage: 'Inquiries', count: 184, value: null, hasAmount: false, conversionPercent: 100 },
+      { stage: 'Deals', count: 62, value: 48200000, hasAmount: true, conversionPercent: 34 },
+      { stage: 'Quotations', count: 97, value: 36400000, hasAmount: true, conversionPercent: 53 },
+      { stage: 'Won Orders', count: 41, value: 23600000, hasAmount: true, conversionPercent: 22 },
+    ];
+
+    const CLIENTS = [
+      { name: 'Reliance Industries', value: 58.4 }, { name: 'Larsen & Toubro', value: 46.1 },
+      { name: 'Tata Projects', value: 38.7 }, { name: 'Adani Enterprises', value: 31.2 },
+      { name: 'Thermax Ltd', value: 24.9 }, { name: 'Godrej & Boyce', value: 17.3 },
+    ];
+
+    const SOURCES = [
+      { name: 'Website', value: 38, color: BRAND }, { name: 'Referral', value: 27, color: GREEN },
+      { name: 'Trade Show', value: 18, color: AMBER }, { name: 'Cold Outreach', value: 11, color: PURPLE },
+      { name: 'Other', value: 6, color: SLATE },
+    ];
+
+    const TASKS = [
+      { title: 'Follow up — L&T quotation QT-2026-0412', due: '3 days overdue', tone: 'danger' },
+      { title: 'Approve PR-0188 (Valves, Thermax)', due: '1 day overdue', tone: 'danger' },
+      { title: 'Client meeting — Tata Projects', due: 'Today, 4:00 PM', tone: 'warning' },
+      { title: 'Send revised quote — Adani Ent.', due: 'Today', tone: 'warning' },
+      { title: 'Review deal DL-0071 negotiation', due: 'Tomorrow', tone: 'info' },
+    ];
+
+    const QUOTES = [
+      { no: 'QT-2026-0431', client: 'Reliance Industries', date: '01 Dec 2026', amt: '₹ 18,40,000', status: 'Sent' },
+      { no: 'QT-2026-0430', client: 'Larsen & Toubro', date: '30 Nov 2026', amt: '₹ 9,75,500', status: 'Negotiation' },
+      { no: 'QT-2026-0427', client: 'Tata Projects', date: '28 Nov 2026', amt: '₹ 24,10,000', status: 'Won' },
+      { no: 'QT-2026-0424', client: 'Thermax Ltd', date: '26 Nov 2026', amt: '₹ 6,32,000', status: 'Sent' },
+      { no: 'QT-2026-0419', client: 'Godrej & Boyce', date: '24 Nov 2026', amt: '₹ 3,88,750', status: 'Lost' },
+    ];
+
+    const ORDERS = [
+      { no: 'SO-2026-0158', client: 'Tata Projects', po: 'TP/PO/8841', date: '01 Dec 2026', amt: '₹ 24,10,000' },
+      { no: 'SO-2026-0157', client: 'Adani Enterprises', po: 'AE-2290', date: '29 Nov 2026', amt: '₹ 12,60,000' },
+      { no: 'SO-2026-0155', client: 'Reliance Industries', po: 'RIL-77310', date: '27 Nov 2026', amt: '₹ 31,25,000' },
+      { no: 'SO-2026-0152', client: 'Thermax Ltd', po: 'THX/1145', date: '25 Nov 2026', amt: '₹ 7,90,000' },
+      { no: 'SO-2026-0149', client: 'Larsen & Toubro', po: 'LT-5502', date: '22 Nov 2026', amt: '₹ 15,48,000' },
+    ];
+
+    const CHIP_MAP = {
+      Sent: 'chip-sky', Negotiation: 'chip-amber', Won: 'chip-emerald', Lost: 'chip-red',
+      Approved: 'chip-emerald', Rejected: 'chip-red', Pending: 'chip-amber',
+      danger: 'chip-red', warning: 'chip-amber', info: 'chip-sky',
+    };
+
+    // Dropdowns
+    let currentPeriod = 'FY 2026-27';
+    const periodBtn = document.getElementById('periodBtn');
+    const periodMenu = document.getElementById('periodMenu');
+    const newBtn = document.getElementById('newBtn');
+    const newMenu = document.getElementById('newMenu');
+
+    function renderMenus() {
+      periodMenu.innerHTML = PERIODS.map((p) =>
+        `<button type="button" class="dropdown-item ${p === currentPeriod ? 'active' : ''}" data-period="${p}">${p}</button>`
+      ).join('');
+      newMenu.innerHTML = NEW_ITEMS.map((n) => `<button type="button" class="dropdown-item">${n}</button>`).join('');
+    }
+    renderMenus();
+
+    periodBtn.addEventListener('click', (e) => { e.stopPropagation(); newMenu.classList.remove('open'); periodMenu.classList.toggle('open'); });
+    newBtn.addEventListener('click', (e) => { e.stopPropagation(); periodMenu.classList.remove('open'); newMenu.classList.toggle('open'); });
+    periodMenu.addEventListener('click', (e) => {
+      const p = e.target.getAttribute('data-period');
+      if (p) { currentPeriod = p; document.getElementById('periodLabel').textContent = p; renderMenus(); }
+      periodMenu.classList.remove('open');
+    });
+    newMenu.addEventListener('click', () => newMenu.classList.remove('open'));
+    document.addEventListener('click', () => { periodMenu.classList.remove('open'); newMenu.classList.remove('open'); });
+
+    // Helpers
+    const chip = (tone, label) => `<span class="chip ${CHIP_MAP[tone] || 'chip-sky'}">${label}</span>`;
+    const card = (title, subtitle, action, body, cls = '', noPad = false) => `
+      <section class="card ${cls}">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">${title}</h2>
+            ${subtitle ? `<p class="card-subtitle">${subtitle}</p>` : ''}
+          </div>
+          ${action ? `<button type="button" class="card-action">${action} ›</button>` : ''}
+        </header>
+        <div class="card-body ${noPad ? 'no-pad' : ''}">${body}</div>
+      </section>`;
+
+    const kpi = (label, value, sub) => `
+      <div class="kpi-card">
+        <span class="kpi-label">${label}</span>
+        <span class="kpi-value">${value}</span>
+        ${sub ? `<span class="kpi-sub">${sub}</span>` : ''}
+      </div>`;
+
+    const rankBars = (items, unit = '₹', suffix = '', color = BRAND) => {
+      const max = Math.max(...items.map((i) => i.value));
+      return `<ul class="stack-list">${items.map((c) => `
+        <li>
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+            <span style="color:var(--heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px;">${c.name}</span>
+            <span style="font-weight:500;color:var(--heading);white-space:nowrap;">${unit} ${c.value}${suffix}</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${(c.value / max) * 100}%;background:${color};"></div></div>
+        </li>`).join('')}</ul>`;
+    };
+
+    const donutHtml = (data, centerValue, centerLabel) => {
+      const total = data.reduce((s, x) => s + x.value, 0);
+      const r = 54, c = 2 * Math.PI * r;
+      let offset = 0;
+      const circles = data.map((s) => {
+        const len = (s.value / total) * c;
+        const dash = `${Math.max(0, len - 2)} ${c}`;
+        const el = `<circle cx="72" cy="72" r="${r}" fill="none" stroke="${s.color}" stroke-width="20" stroke-dasharray="${dash}" stroke-dashoffset="${-offset}" />`;
+        offset += len;
+        return el;
+      }).join('');
+      return `
+        <div style="display:flex;align-items:center;gap:16px;">
+          <div style="position:relative;width:144px;height:144px;flex-shrink:0;">
+            <svg width="144" height="144" viewBox="0 0 144 144" style="transform:rotate(-90deg);">${circles}</svg>
+            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;">
+              <span style="font-size:18px;font-weight:600;color:var(--heading);line-height:1;">${centerValue}</span>
+              <span style="font-size:10px;color:var(--text-muted);">${centerLabel}</span>
+            </div>
+          </div>
+          <ul class="stack-list" style="flex:1;min-width:0;">
+            ${data.map((s) => `
+              <li style="display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:8px;margin-top:6px;">
+                <span style="display:inline-flex;align-items:center;gap:8px;color:var(--heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  <span style="width:10px;height:10px;border-radius:2px;background:${s.color};flex-shrink:0;"></span>${s.name}
+                </span>
+                <span style="color:var(--text-muted);">${s.value}${s.suffix ?? '%'}</span>
+              </li>`).join('')}
+          </ul>
+        </div>`;
+    };
+
+    const tableHtml = (cols, rows, align = []) => `
+      <div class="table-scroll">
+        <table>
+          <thead><tr>${cols.map((c, i) => `<th class="${align[i] === 'r' ? 'text-right' : ''}">${c}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map((r) => `<tr>${r.map((cell, ci) => `<td class="${align[ci] === 'r' ? 'text-right nowrap' : ''}">${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table>
+      </div>`;
+
+    const taskListHtml = (tasks) => `<ul class="divide-list">${tasks.map((t) => {
+      const icon = t.tone === 'danger'
+        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`
+        : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+      return `<li class="task-item"><span style="margin-top:2px;">${icon}</span><div style="min-width:0;flex:1;"><div style="font-size:12px;font-weight:500;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${t.title}</div><div style="margin-top:4px;">${chip(t.tone, t.due)}</div></div></li>`;
+    }).join('')}</ul>`;
+
+    // Tapered SVG SalesFunnelChart matching SalesFunnelChart.jsx
+    function funnelSvgHtml() {
+      const STAGE_COLORS = ['#F59E0B', '#0891B2', '#0076BA', '#16A34A'];
+      const W = 560, H = 236, topPad = 8, bottomPad = 8, rowH = (H - topPad - bottomPad) / FUNNEL.length;
+      const cx = 376, maxW = 324, minW = 112;
+      const widths = FUNNEL.map((_, idx) => {
+        const t = idx / (FUNNEL.length - 1);
+        return maxW - t * (maxW - minW);
+      });
+      const polygons = FUNNEL.map((d, idx) => {
+        const y1 = topPad + idx * rowH + 2;
+        const y2 = topPad + (idx + 1) * rowH - 2;
+        const w1 = widths[idx];
+        const w2 = idx < FUNNEL.length - 1 ? widths[idx + 1] : minW * 0.88;
+        const x1L = cx - w1 / 2, x1R = cx + w1 / 2, x2L = cx - w2 / 2, x2R = cx + w2 / 2;
+        const midY = (y1 + y2) / 2;
+        const color = STAGE_COLORS[idx % STAGE_COLORS.length];
+        const valText = d.hasAmount && d.value ? `₹ ${(d.value / 10000000).toFixed(2)} Cr` : '—';
+        return `
+          <g class="funnel-row" data-stage="${d.stage}" data-count="${d.count}" data-val="${valText}" data-conv="${d.conversionPercent}%" style="cursor:pointer;">
+            <text x="12" y="${midY + 4}" font-size="12" font-weight="600" fill="${color}">${d.stage}</text>
+            <text x="150" y="${midY + 4}" text-anchor="end" font-size="12" font-weight="700" fill="#0F172A">${d.count}</text>
+            <line x1="160" y1="${midY}" x2="${x1L - 6}" y2="${midY}" stroke="#CBD5E1" stroke-dasharray="2 2" />
+            <polygon points="${x1L},${y1} ${x1R},${y1} ${x2R},${y2} ${x2L},${y2}" fill="${color}" opacity="0.92" />
+            <text x="${cx}" y="${midY + 4}" text-anchor="middle" font-size="11" font-weight="600" fill="#FFFFFF">${d.conversionPercent}%</text>
+          </g>`;
+      }).join('');
+      return `
+        <div class="chart-wrap" id="funnelWrap">
+          <div class="chart-tooltip" id="funnelTooltip"></div>
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:236px;">${polygons}</svg>
+        </div>`;
+    }
+
+    function areaSvgHtml(data, unit = '₹', suffix = ' L', color = BRAND) {
+      const W = 720, H = 225, padL = 36, padR = 14, padT = 12, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxVal = Math.max(...data.map((d) => d.v)) * 1.12;
+      const pts = data.map((d, i) => ({
+        x: padL + (i / (data.length - 1)) * plotW,
+        y: padT + plotH - (d.v / maxVal) * plotH,
+        m: d.m, v: d.v,
+      }));
+      const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const areaPath = `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${padT + plotH} L${pts[0].x.toFixed(1)},${padT + plotH} Z`;
+      const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({ y: padT + plotH - t * plotH, val: Math.round(maxVal * t) }));
+      return `
+        <div class="chart-wrap" data-area-wrap>
+          <div class="chart-tooltip" data-area-tip></div>
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:225px;">
+            <defs>
+              <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${color}" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="${color}" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            ${ticks.map((t) => `<line x1="${padL}" y1="${t.y}" x2="${W - padR}" y2="${t.y}" stroke="#E2E8F0" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${t.y + 4}" text-anchor="end" font-size="11" fill="${SLATE}">${t.val}</text>`).join('')}
+            <path d="${areaPath}" fill="url(#areaGrad)" />
+            <path d="${linePath}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" />
+            ${pts.map((p) => `<text x="${p.x}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${SLATE}">${p.m}</text><circle cx="${p.x}" cy="${p.y}" r="4.5" fill="${color}" stroke="#fff" stroke-width="1.5" data-label="${p.m}" data-val="${unit} ${p.v}${suffix}" style="cursor:pointer;" />`).join('')}
+          </svg>
+        </div>`;
+    }
+
+    function columnSvgHtml(data, color = BRAND) {
+      const W = 400, H = 190, padL = 28, padR = 12, padT = 10, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxVal = Math.max(...data.map((d) => d.v)) * 1.15;
+      const step = plotW / data.length, barW = 26;
+      const ticks = [0, 0.5, 1].map((t) => ({ y: padT + plotH - t * plotH, val: Math.round(maxVal * t) }));
+      return `
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:190px;">
+          ${ticks.map((t) => `<line x1="${padL}" y1="${t.y}" x2="${W - padR}" y2="${t.y}" stroke="#E2E8F0" stroke-dasharray="3 3" /><text x="${padL - 6}" y="${t.y + 4}" text-anchor="end" font-size="11" fill="${SLATE}">${t.val}</text>`).join('')}
+          ${data.map((d, i) => {
+            const h = (d.v / maxVal) * plotH;
+            const x = padL + i * step + (step - barW) / 2;
+            const y = padT + plotH - h;
+            return `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${color}" /><text x="${x + barW / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${SLATE}">${d.m}</text>`;
+          }).join('')}
+        </svg>`;
+    }
+
+    let selectedAgingBucket = 'ALL';
+    const AGING_BUCKETS = [
+      { id: '0-7', label: '0–7 Days', count: 68, color: BRAND },
+      { id: '8-15', label: '8–15 Days', count: 52, color: '#0284C7' },
+      { id: '16-30', label: '16–30 Days', count: 41, color: AMBER },
+      { id: '30+', label: '30+ Days', count: 23, color: RED },
+    ];
+    const AGING_INQUIRIES = [
+      { no: 'IN-2026-0284', client: 'Godrej & Boyce', owner: 'Rahul S.', stage: 'Proposal', days: 38, bucket: '30+', tone: 'danger' },
+      { no: 'IN-2026-0291', client: 'Thermax Ltd', owner: 'Priya M.', stage: 'Tech Review', days: 32, bucket: '30+', tone: 'danger' },
+      { no: 'IN-2026-0305', client: 'Adani Enterprises', owner: 'Rahul S.', stage: 'Quoted', days: 24, bucket: '16-30', tone: 'warning' },
+      { no: 'IN-2026-0312', client: 'Larsen & Toubro', owner: 'Amit K.', stage: 'Negotiation', days: 18, bucket: '16-30', tone: 'warning' },
+      { no: 'IN-2026-0321', client: 'Tata Projects', owner: 'Priya M.', stage: 'Qualified', days: 11, bucket: '8-15', tone: 'info' },
+      { no: 'IN-2026-0334', client: 'Reliance Industries', owner: 'Amit K.', stage: 'New', days: 4, bucket: '0-7', tone: 'info' },
+    ];
+
+    function agingChartHtml() {
+      const W = 440, H = 195, padL = 30, padR = 12, padT = 16, padB = 28;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxVal = Math.max(...AGING_BUCKETS.map((b) => b.count)) * 1.15;
+      const step = plotW / AGING_BUCKETS.length, barW = 42;
+      const ticks = [0, 0.5, 1].map((t) => ({ y: padT + plotH - t * plotH, val: Math.round(maxVal * t) }));
+
+      const pills = [
+        `<button type="button" class="aging-pill" data-bucket="ALL" style="padding:4px 10px;border-radius:9999px;font-size:11px;font-weight:500;cursor:pointer;border:1px solid ${selectedAgingBucket === 'ALL' ? BRAND : 'var(--border)'};background:${selectedAgingBucket === 'ALL' ? BRAND : 'var(--bg)'};color:${selectedAgingBucket === 'ALL' ? '#fff' : 'var(--text-muted)'};font-family:inherit;">All (184)</button>`,
+        ...AGING_BUCKETS.map((b) => {
+          const active = selectedAgingBucket === b.id;
+          return `<button type="button" class="aging-pill" data-bucket="${b.id}" style="padding:4px 10px;border-radius:9999px;font-size:11px;font-weight:500;cursor:pointer;border:1px solid ${active ? BRAND : 'var(--border)'};background:${active ? BRAND : 'var(--bg)'};color:${active ? '#fff' : 'var(--text-muted)'};font-family:inherit;">${b.label} (${b.count})</button>`;
+        }),
+      ].join('');
+
+      const barsSvg = `
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:195px;">
+          ${ticks.map((t) => `<line x1="${padL}" y1="${t.y}" x2="${W - padR}" y2="${t.y}" stroke="#E2E8F0" stroke-dasharray="3 3" /><text x="${padL - 6}" y="${t.y + 4}" text-anchor="end" font-size="11" fill="${SLATE}">${t.val}</text>`).join('')}
+          ${AGING_BUCKETS.map((b, i) => {
+            const h = (b.count / maxVal) * plotH;
+            const x = padL + i * step + (step - barW) / 2;
+            const y = padT + plotH - h;
+            const op = selectedAgingBucket === 'ALL' || selectedAgingBucket === b.id ? 1 : 0.3;
+            return `
+              <g class="aging-bar" data-bucket="${b.id}" style="cursor:pointer;">
+                <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${b.color}" opacity="${op}" />
+                <text x="${x + barW / 2}" y="${y - 5}" text-anchor="middle" font-size="11" font-weight="600" fill="#0F172A">${b.count}</text>
+                <text x="${x + barW / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${SLATE}">${b.label}</text>
+              </g>`;
+          }).join('')}
+        </svg>`;
+
+      return `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">${pills}</div>${barsSvg}`;
+    }
+
+    // Tab Views
+    function renderSalesTab() {
+      const visibleInquiries = selectedAgingBucket === 'ALL'
+        ? AGING_INQUIRIES
+        : AGING_INQUIRIES.filter((item) => item.bucket === selectedAgingBucket);
+      const bucketMeta = AGING_BUCKETS.find((b) => b.id === selectedAgingBucket);
+      const agingSubtitle = selectedAgingBucket === 'ALL'
+        ? 'All open inquiries (oldest first)'
+        : `Filtered: ${bucketMeta ? bucketMeta.label : ''} bucket`;
+
+      return `
+        <div class="kpi-grid">
+          ${kpi('Inquiries', '184', 'In the selected period')}
+          ${kpi('Active Deals', '62', '₹ 4.82 Cr pipeline')}
+          ${kpi('Quotations Sent', '97', '₹ 3.10 Cr quoted')}
+          ${kpi('Win Rate', '22.3%', 'Inquiry → Order')}
+          ${kpi('30+ Days Aging', '23', 'Open inquiries > 30d')}
+          ${kpi('Follow-ups Due', '9', '2 overdue')}
+        </div>
+        <div class="grid-3">
+          ${card('Inquiry to Order', 'Where inquiries drop off', 'View inquiries', funnelSvgHtml(), 'span-2')}
+          ${card('Lead Sources', 'Share of inquiries', 'Full report', donutHtml(SOURCES, '184', 'inquiries'))}
+        </div>
+        <div class="grid-2">
+          ${card('Inquiry Aging', 'Click a bar to filter inquiries by age bucket', selectedAgingBucket !== 'ALL' ? 'Show all' : 'View inquiries', agingChartHtml())}
+          ${card('Inquiries by Aging', agingSubtitle, 'View all', tableHtml(['Inquiry', 'Client', 'Owner', 'Stage', 'Age'],
+            visibleInquiries.map((r) => [`<span class="link-code">${r.no}</span>`, r.client, `<span class="muted">${r.owner}</span>`, r.stage, chip(r.tone, `${r.days} days`)])), '', true)}
+        </div>
+        ${card('Latest Quotations', '', 'View all', tableHtml(['Quotation', 'Client', 'Date', 'Amount', 'Status'],
+          QUOTES.map((q) => [`<span class="link-code">${q.no}</span>`, q.client, `<span class="muted">${q.date}</span>`, `<span class="strong">${q.amt}</span>`, chip(q.status, q.status)]),
+          ['', '', '', 'r', '']), '', true)}
+        <p class="data-source"><span class="strong">Data source (dynamic build):</span> getInquirySummary, listInquiries (aging), getSalesFunnel, getLeadSourcePerformance, getQuotationRegister</p>`;
+    }
+
+    function renderOrdersTab() {
+      const products = [
+        { name: 'Surface Plates', value: 86.4 }, { name: 'Granite Straight Edges', value: 52.9 },
+        { name: 'Angle Plates', value: 38.2 }, { name: 'Calibration Services', value: 31.5 }, { name: 'V-Blocks', value: 18.7 },
+      ];
+      return `
+        <div class="kpi-grid cols-5">
+          ${kpi('Orders Confirmed', '41', 'In the selected period')}
+          ${kpi('Order Value', '₹ 2.36 Cr', 'Confirmed orders')}
+          ${kpi('Avg Order Value', '₹ 5.76 L', 'Per confirmed order')}
+          ${kpi('Pending Delivery', '14', '₹ 62.4 L value')}
+          ${kpi('Delayed Orders', '3', 'Past delivery date')}
+        </div>
+        <div class="grid-3 xl-collapse">
+          ${card('Confirmed Order Value', 'Month by month, ₹ lakh', 'All sales orders', areaSvgHtml(REVENUE), 'span-2')}
+          ${card('Top Products Sold', 'By order value (₹ lakh)', 'Full report', rankBars(products))}
+        </div>
+        ${card('Latest Confirmed Orders', '', 'View all', tableHtml(['Order', 'Client', 'Client PO', 'Date', 'Amount'],
+          ORDERS.map((o) => [`<span class="link-code">${o.no}</span>`, o.client, `<span class="muted">${o.po}</span>`, `<span class="muted">${o.date}</span>`, `<span class="strong">${o.amt}</span>`]),
+          ['', '', '', '', 'r']), '', true)}
+        <p class="data-source"><span class="strong">Data source (dynamic build):</span> getOrderBook, getProductSales, listOrderConfirmations</p>`;
+    }
+
+    function renderClientsTab() {
+      const rows = [
+        ['Reliance Industries', 31, 24, 9, '₹ 58.4 L', '29%'],
+        ['Larsen & Toubro', 26, 21, 8, '₹ 46.1 L', '31%'],
+        ['Tata Projects', 22, 17, 7, '₹ 38.7 L', '32%'],
+        ['Adani Enterprises', 19, 14, 5, '₹ 31.2 L', '26%'],
+        ['Thermax Ltd', 15, 11, 4, '₹ 24.9 L', '27%'],
+        ['Godrej & Boyce', 12, 8, 3, '₹ 17.3 L', '25%'],
+      ];
+      const newClients = [{ m: 'Jun', v: 3 }, { m: 'Jul', v: 5 }, { m: 'Aug', v: 4 }, { m: 'Sep', v: 7 }, { m: 'Oct', v: 6 }, { m: 'Nov', v: 9 }];
+      return `
+        <div class="kpi-grid cols-4">
+          ${kpi('Active Clients', '48', 'With activity this period')}
+          ${kpi('Client Order Value', '₹ 2.36 Cr', 'Across all clients')}
+          ${kpi('Orders per Client', '0.9', 'Average')}
+          ${kpi('Overall Win Rate', '22.3%', 'Inquiry → Order')}
+        </div>
+        <div class="grid-3 xl-collapse">
+          ${card('Top Clients by Order Value', 'Confirmed order value (₹ lakh)', 'Full report', rankBars(CLIENTS), 'span-2')}
+          ${card('New Clients Added', 'Per month', 'View clients', columnSvgHtml(newClients))}
+        </div>
+        ${card('Client-wise Business', 'Inquiries, quotations, orders and win rate', 'Full report', tableHtml(['Client', 'Inquiries', 'Quotations', 'Orders', 'Order Value', 'Win %'],
+          rows.map((r) => [`<span class="strong">${r[0]}</span>`, r[1], r[2], r[3], `<span class="strong">${r[4]}</span>`, `<span class="muted">${r[5]}</span>`]),
+          ['', 'r', 'r', 'r', 'r', 'r']), '', true)}
+        <p class="data-source"><span class="strong">Data source (dynamic build):</span> getClientBusiness, getClientSummary, getClientDirectory</p>`;
+    }
+
+    function renderWorkTab() {
+      const status = [
+        { name: 'Overdue', value: 2, color: RED, suffix: '' },
+        { name: 'Pending today', value: 2, color: AMBER, suffix: '' },
+        { name: 'Scheduled', value: 7, color: BRAND, suffix: '' },
+      ];
+      const meetings = [
+        { time: '11:30 AM', title: 'Weekly sales review', who: 'Internal · 6 attendees', day: 'Today' },
+        { time: '04:00 PM', title: 'Client meeting — Tata Projects', who: 'Site visit · Rahul S.', day: 'Today' },
+        { time: '10:00 AM', title: 'Vendor onboarding — Apex Calibration', who: 'Online · Priya M.', day: 'Tomorrow' },
+        { time: '02:30 PM', title: 'Quarterly business review', who: 'Boardroom · 9 attendees', day: 'Thu, 04 Dec' },
+      ];
+      return `
+        <div class="kpi-grid cols-4">
+          ${kpi('Active Tasks', '11', 'Pending, overdue & scheduled')}
+          ${kpi('Overdue', '2', 'Past due date')}
+          ${kpi('Due Today', '2', 'Including 1 meeting')}
+          ${kpi('Meetings This Week', '6', '2 today')}
+        </div>
+        <div class="grid-3">
+          ${card('Tasks by Status', 'Overdue, pending and scheduled', 'Open queue', donutHtml(status, '11', 'active'))}
+          ${card('My Work Queue', 'Ordered by overdue, pending, scheduled', 'Open queue', taskListHtml(TASKS), 'span-2', true)}
+        </div>
+        ${card('Upcoming Meetings', '', 'View calendar', `<ul class="divide-list">${meetings.map((m) => `
+          <li style="display:flex;align-items:center;gap:16px;padding:12px 16px;cursor:pointer;">
+            <span style="width:36px;height:36px;border-radius:6px;background:#f0f9ff;color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+            </span>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:12px;font-weight:500;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.title}</div>
+              <div style="font-size:11px;color:var(--text-muted);">${m.who}</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div style="font-size:12px;font-weight:500;color:var(--heading);">${m.time}</div>
+              <div style="font-size:11px;color:var(--text-muted);">${m.day}</div>
+            </div>
+          </li>`).join('')}</ul>`, '', true)}
+        <p class="data-source"><span class="strong">Data source (dynamic build):</span> getQueueSummary, listQueue, getMeetingCounts, listMeetings</p>`;
+    }
+
+    const TAB_RENDERERS = { sales: renderSalesTab, orders: renderOrdersTab, clients: renderClientsTab, work: renderWorkTab };
+    let activeTab = 'sales';
+
+    function bindInteractiveCharts() {
+      const funnelWrap = document.getElementById('funnelWrap');
+      const funnelTip = document.getElementById('funnelTooltip');
+      if (funnelWrap && funnelTip) {
+        funnelWrap.querySelectorAll('.funnel-row').forEach((g) => {
+          g.addEventListener('mouseenter', (e) => {
+            const el = e.currentTarget;
+            funnelTip.innerHTML = `<strong>${el.dataset.stage}</strong><br/>Count: <strong>${el.dataset.count}</strong> · Value: <strong>${el.dataset.val}</strong><br/>Conversion: <strong>${el.dataset.conv}</strong>`;
+            funnelTip.style.display = 'block';
+            const rect = funnelWrap.getBoundingClientRect();
+            const gRect = el.getBoundingClientRect();
+            funnelTip.style.left = `${Math.max(12, gRect.left - rect.left + 160)}px`;
+            funnelTip.style.top = `${Math.max(4, gRect.top - rect.top - 12)}px`;
+          });
+          g.addEventListener('mouseleave', () => { funnelTip.style.display = 'none'; });
+        });
+      }
+
+      document.querySelectorAll('[data-area-wrap]').forEach((wrap) => {
+        const tip = wrap.querySelector('[data-area-tip]');
+        wrap.querySelectorAll('circle').forEach((c) => {
+          c.addEventListener('mouseenter', (e) => {
+            tip.innerHTML = `<strong>${e.target.dataset.label}</strong>: ${e.target.dataset.val}`;
+            tip.style.display = 'block';
+            const rect = wrap.getBoundingClientRect();
+            const cRect = e.target.getBoundingClientRect();
+            tip.style.left = `${Math.max(8, cRect.left - rect.left - 24)}px`;
+            tip.style.top = `${Math.max(4, cRect.top - rect.top - 36)}px`;
+          });
+          c.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+        });
+      });
+      document.querySelectorAll('.aging-pill, .aging-bar').forEach((el) => {
+        el.addEventListener('click', () => {
+          const b = el.dataset.bucket;
+          selectedAgingBucket = b === 'ALL' ? 'ALL' : (selectedAgingBucket === b ? 'ALL' : b);
+          renderApp();
+        });
+      });
+    }
+
+    function renderApp() {
+      document.getElementById('tabNav').innerHTML = TABS.map((t) => `
+        <button type="button" role="tab" aria-selected="${t.id === activeTab}" class="tab-btn ${t.id === activeTab ? 'active' : ''}" data-tab="${t.id}">
+          ${t.icon}<span>${t.label}</span>
+        </button>`).join('');
+
+      document.getElementById('tabContent').innerHTML = TAB_RENDERERS[activeTab]();
+      bindInteractiveCharts();
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeTab = btn.dataset.tab;
+          renderApp();
+        });
+      });
+    }
+
+    renderApp();
+  </script>
+</body>
+</html>

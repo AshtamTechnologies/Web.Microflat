@@ -85,12 +85,14 @@ export default function DashboardPage() {
   const [funnelData, setFunnelData] = useState([]);
   const [orderBookData, setOrderBookData] = useState([]);
   const [myQueueItems, setMyQueueItems] = useState([]);
-  const [myQueueSummary, setMyQueueSummary] = useState({});
+  const [myQueueTotalCount, setMyQueueTotalCount] = useState(0);
   const [leadSourcesData, setLeadSourcesData] = useState([]);
   const [quotationsData, setQuotationsData] = useState([]);
   const [latestQuotationsList, setLatestQuotationsList] = useState([]);
   const [latestConfirmedOrdersList, setLatestConfirmedOrdersList] = useState([]);
   const [clientBusinessData, setClientBusinessData] = useState([]);
+  const [pendingFollowUpSummary, setPendingFollowUpSummary] = useState([]);
+  const [pendingFollowUpItems, setPendingFollowUpItems] = useState([]);
   const [inquirySummary, setInquirySummary] = useState({});
   const [inquiriesList, setInquiriesList] = useState([]);
   const [inquiriesTotalCount, setInquiriesTotalCount] = useState(0);
@@ -112,8 +114,7 @@ export default function DashboardPage() {
       const results = await Promise.allSettled([
         reportService.getSalesFunnel(params),
         reportService.getOrderBook(params),
-        myQueueService.listQueue({ status: 'Pending', pageSize: 10 }),
-        myQueueService.getQueueSummary(),
+        myQueueService.listQueue({ status: 'Pending', view: 'All', pageSize: 50 }),
         reportService.getLeadSourcePerformance(params),
         reportService.getQuotationRegister(params),
         reportService.getClientBusiness(params),
@@ -122,6 +123,7 @@ export default function DashboardPage() {
         dealService.listDeals(listDateParams),
         quotationService.listQuotations(listDateParams),
         orderConfirmationService.listOrderConfirmations({ ...listDateParams, status: 'Confirmed' }),
+        reportService.getPendingFollowUp(),
       ]);
 
       // Unpack results safely
@@ -129,7 +131,6 @@ export default function DashboardPage() {
         funnelRes,
         orderBookRes,
         myQueueRes,
-        myQueueSumRes,
         leadRes,
         quoteRes,
         clientBizRes,
@@ -138,13 +139,14 @@ export default function DashboardPage() {
         dealsRes,
         quoteListRes,
         orderListRes,
+        followUpRes,
       ] = results;
 
       // Friendly section names, in the same order as the requests above (used if one fails)
       const SECTION_NAMES = [
-        'Sales funnel', 'Orders', 'My queue', 'My queue summary',
+        'Sales funnel', 'Orders', 'My queue',
         'Inquiry sources', 'Quotations', 'Client business', 'Inquiry summary', 'Inquiries', 'Deals',
-        'Latest quotations', 'Latest orders',
+        'Latest quotations', 'Latest orders', 'Follow-up tracker',
       ];
       const failedSections = [
         ...new Set(results.map((r, i) => (r.status === 'rejected' ? SECTION_NAMES[i] : null)).filter(Boolean)),
@@ -185,10 +187,18 @@ export default function DashboardPage() {
       setDealsList(rawDeals);
       setDealsTotalCount(resolvedDealsTotal);
 
-      setMyQueueItems(myQueueRes.status === 'fulfilled' ? extractItems(myQueueRes.value) : []);
-      setMyQueueSummary(myQueueSumRes.status === 'fulfilled' ? myQueueSumRes.value || {} : {});
+      const rawQueueItems = myQueueRes.status === 'fulfilled' ? extractItems(myQueueRes.value) : [];
+      setMyQueueItems(rawQueueItems);
+      setMyQueueTotalCount(
+        myQueueRes.status === 'fulfilled'
+          ? (myQueueRes.value?.totalCount ?? rawQueueItems.length)
+          : 0
+      );
       setLeadSourcesData(leadRes.status === 'fulfilled' ? extractItems(leadRes.value) : []);
       setClientBusinessData(clientBizRes.status === 'fulfilled' ? extractItems(clientBizRes.value) : []);
+      const rawFollowUpVal = followUpRes.status === 'fulfilled' ? followUpRes.value : null;
+      setPendingFollowUpSummary(Array.isArray(rawFollowUpVal?.summary) ? rawFollowUpVal.summary : []);
+      setPendingFollowUpItems(extractItems(rawFollowUpVal));
 
       // Resolve funnel data: use report if returned, otherwise synthesize strictly from live API records (zero guessed multipliers)
       if (rawFunnel.length > 0) {
@@ -339,6 +349,8 @@ export default function DashboardPage() {
             leadSourcesData={leadSourcesData}
             quotationsData={quotationsData}
             latestQuotationsList={latestQuotationsList}
+            pendingFollowUpSummary={pendingFollowUpSummary}
+            pendingFollowUpItems={pendingFollowUpItems}
             fromDate={filters.fromDate}
             toDate={filters.toDate}
             inquirySummary={inquirySummary}
@@ -354,6 +366,8 @@ export default function DashboardPage() {
         {activeTab === 'clients' && (
           <ClientsTab
             clientBusinessData={clientBusinessData}
+            fromDate={filters.fromDate}
+            toDate={filters.toDate}
             isLoading={isLoading}
             error={error}
           />
@@ -373,7 +387,7 @@ export default function DashboardPage() {
         {activeTab === 'myQueue' && (
           <MyQueueTab
             myQueueItems={myQueueItems}
-            myQueueSummary={myQueueSummary}
+            myQueueTotalCount={myQueueTotalCount}
             isLoading={isLoading}
             error={error}
           />

@@ -72,7 +72,7 @@ export default function SalesOrdersPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [fromDate, setFromDate] = useState(() => searchParams.get('fromDate') || '');
   const [toDate, setToDate] = useState(() => searchParams.get('toDate') || '');
@@ -80,8 +80,10 @@ export default function SalesOrdersPage() {
   useEffect(() => {
     const urlFrom = searchParams.get('fromDate');
     const urlTo = searchParams.get('toDate');
+    const urlStatus = searchParams.get('status');
     if (urlFrom !== null) setFromDate(urlFrom);
     if (urlTo !== null) setToDate(urlTo);
+    if (urlStatus !== null) setStatusFilter(urlStatus);
   }, [searchParams]);
   const [sorting, setSorting] = useState([]);
   const [columnSizing, setColumnSizing] = useState({});

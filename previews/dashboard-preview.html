@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MicroFlat ERP — Dashboard Preview</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --border: #e2e8f0;
+      --text: #334155;
+      --text-muted: #64748b;
+      --heading: #0f172a;
+      --primary: #0076ba;
+      --primary-hover: #005e96;
+      --on-primary: #ffffff;
+      --green: #16a34a;
+      --red: #dc2626;
+      --amber: #d97706;
+      --slate: #94a3b8;
+      --purple: #7c3aed;
+      --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      background: var(--surface);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-wrap {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .space-y-4 > * + * { margin-top: 16px; }
+
+    /* Preview banner */
+    .preview-banner {
+      border: 1px solid #fde68a;
+      background: #fffbeb;
+      color: #92400e;
+      font-size: 12px;
+      padding: 7px 12px;
+      border-radius: 6px;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--heading);
+      line-height: 1.25;
+    }
+    .topbar p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-outline {
+      height: 36px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      background: var(--bg);
+      color: var(--heading);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .btn-outline:hover { border-color: rgba(0, 118, 186, 0.6); }
+    .btn-icon {
+      width: 36px;
+      padding: 0;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+    .btn-primary {
+      height: 36px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      background: var(--primary);
+      color: var(--on-primary);
+      border: 1px solid var(--primary);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .updated-text {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* Dropdowns */
+    .dropdown { position: relative; }
+    .dropdown-menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      min-width: 196px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      box-shadow: 0 10px 25px -5px rgba(0,0,0,0.12), 0 8px 10px -6px rgba(0,0,0,0.08);
+      padding: 4px 0;
+      z-index: 30;
+      display: none;
+    }
+    .dropdown-menu.open { display: block; }
+    .dropdown-item {
+      width: 100%;
+      text-align: left;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-family: inherit;
+      background: transparent;
+      border: 0;
+      color: var(--heading);
+      cursor: pointer;
+    }
+    .dropdown-item:hover { background: var(--surface); }
+    .dropdown-item.active { color: var(--primary); font-weight: 500; }
+
+    /* Grids */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .span-2 { grid-column: span 2 / span 2; }
+
+    @media (max-width: 1279px) {
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-3.xl-collapse { grid-template-columns: 1fr; }
+      .grid-3.xl-collapse .span-2 { grid-column: span 1; }
+      .grid-2.xl-collapse { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 1023px) {
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-3 .span-2 { grid-column: span 1; }
+    }
+    @media (max-width: 767px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .updated-text { display: none; }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid rgba(226, 232, 240, 0.75);
+    }
+    .card-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--heading);
+      line-height: 1.25;
+    }
+    .card-subtitle {
+      margin: 2px 0 0;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .card-action {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--primary);
+      background: none;
+      border: 0;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      cursor: pointer;
+      white-space: nowrap;
+      font-family: inherit;
+    }
+    .card-action:hover { text-decoration: underline; }
+    .card-body { padding: 16px; }
+    .card-body.no-pad { padding: 0; }
+
+    /* KPI Card */
+    .kpi-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .kpi-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .kpi-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--heading);
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+    .kpi-foot {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .kpi-delta {
+      display: inline-flex;
+      align-items: center;
+      font-weight: 600;
+    }
+    .kpi-sub {
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Chips */
+    .chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      border: 1px solid transparent;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .chip-sky { background: #f0f9ff; color: #0369a1; border-color: #bae6fd; }
+    .chip-amber { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .chip-emerald { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .chip-red { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+
+    /* Toggle group */
+    .seg-toggle {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      font-size: 12px;
+    }
+    .seg-btn {
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 12px;
+    }
+    .seg-btn.active {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    /* Progress bars */
+    .bar-track {
+      height: 10px;
+      border-radius: 9999px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .bar-track.thin { height: 6px; }
+    .bar-fill { height: 100%; border-radius: 9999px; background: var(--primary); }
+
+    /* Lists */
+    .stack-list { list-style: none; margin: 0; padding: 0; }
+    .stack-list > li + li { margin-top: 12px; }
+    .divide-list { list-style: none; margin: 0; padding: 0; }
+    .divide-list > li + li { border-top: 1px solid rgba(226, 232, 240, 0.65); }
+    .task-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+    .task-item:hover { background: rgba(248, 250, 252, 0.7); }
+
+    /* Tables */
+    .table-scroll { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    thead tr {
+      text-align: left;
+      color: var(--text-muted);
+      background: rgba(248, 250, 252, 0.7);
+    }
+    th { font-weight: 500; padding: 8px 14px; }
+    td { padding: 10px 14px; color: var(--heading); }
+    tbody tr { border-top: 1px solid rgba(226, 232, 240, 0.65); cursor: pointer; }
+    tbody tr:hover { background: rgba(248, 250, 252, 0.7); }
+    .text-right { text-align: right; }
+    .nowrap { white-space: nowrap; }
+    .link-code { font-weight: 600; color: var(--primary); }
+    .sub-date { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Chart tooltip */
+    .chart-wrap { position: relative; }
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+      display: none;
+      z-index: 20;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap space-y-4">
+    <!-- Preview ribbon -->
+    <div class="preview-banner">
+      Design preview — static sample data, for approval only. The live dashboard is still at <strong>/dashboard</strong>.
+    </div>
+
+    <!-- Top bar -->
+    <div class="topbar">
+      <div>
+        <h1>Dashboard</h1>
+        <p>Good morning — here is how the business is doing.</p>
+      </div>
+      <div class="topbar-actions">
+        <div class="dropdown">
+          <button type="button" class="btn-outline" id="periodBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span id="periodLabel">FY 2026-27</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dropdown-menu" id="periodMenu"></div>
+        </div>
+
+        <button type="button" class="btn-outline btn-icon" title="Refresh" onclick="location.reload()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
+        <span class="updated-text">Updated 10:42 AM</span>
+
+        <div class="dropdown">
+          <button type="button" class="btn-primary" id="newBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            New
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dropdown-menu" id="newMenu"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI strip -->
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <!-- Row 2: Revenue + Funnel -->
+    <div class="grid-3 xl-collapse">
+      <section class="card span-2">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">Confirmed Order Value</h2>
+            <p class="card-subtitle">Month by month, ₹ lakh</p>
+          </div>
+          <button type="button" class="card-action">All sales orders ›</button>
+        </header>
+        <div class="card-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <div>
+              <div id="metricHeadline" style="font-size:20px;font-weight:600;color:var(--heading);">₹ 2.36 Cr</div>
+              <div style="font-size:11px;color:var(--text-muted);">Total this period</div>
+            </div>
+            <div class="seg-toggle">
+              <button type="button" class="seg-btn active" data-metric="Order Value">Order Value</button>
+              <button type="button" class="seg-btn" data-metric="Orders">Orders</button>
+            </div>
+          </div>
+          <div class="chart-wrap" id="revenueChartWrap">
+            <div class="chart-tooltip" id="revenueTooltip"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">Inquiry to Order</h2>
+            <p class="card-subtitle">Where inquiries drop off</p>
+          </div>
+          <button type="button" class="card-action">View inquiries ›</button>
+        </header>
+        <div class="card-body">
+          <div id="funnelBars" style="display:flex;flex-direction:column;gap:14px;"></div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid rgba(226,232,240,0.75);font-size:11px;color:var(--text-muted);display:flex;justify-content:space-between;">
+            <span>Overall conversion</span>
+            <strong style="color:var(--heading);">22.3%</strong>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Row 3: Clients, Sources, Tasks -->
+    <div class="grid-3">
+      <section class="card">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">Top Clients</h2>
+            <p class="card-subtitle">By confirmed order value (₹ lakh)</p>
+          </div>
+          <button type="button" class="card-action">Full report ›</button>
+        </header>
+        <div class="card-body">
+          <ul class="stack-list" id="topClientsList"></ul>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">Lead Sources</h2>
+            <p class="card-subtitle">Share of inquiries</p>
+          </div>
+          <button type="button" class="card-action">Full report ›</button>
+        </header>
+        <div class="card-body">
+          <div style="display:flex;align-items:center;gap:16px;">
+            <div style="position:relative;width:144px;height:144px;flex-shrink:0;" id="sourcesDonut"></div>
+            <ul class="stack-list" style="flex:1;min-width:0;" id="sourcesLegend"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">My Work Queue</h2>
+            <p class="card-subtitle">2 overdue · 2 due today · 1 upcoming</p>
+          </div>
+          <button type="button" class="card-action">Open queue ›</button>
+        </header>
+        <div class="card-body no-pad">
+          <ul class="divide-list" id="tasksList"></ul>
+        </div>
+      </section>
+    </div>
+
+    <!-- Row 4: Tables -->
+    <div class="grid-2 xl-collapse">
+      <section class="card">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">Latest Quotations</h2>
+          </div>
+          <button type="button" class="card-action">View all ›</button>
+        </header>
+        <div class="card-body no-pad table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Quotation</th>
+                <th>Client</th>
+                <th class="text-right">Amount</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="quotesTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card-header">
+          <div>
+            <h2 class="card-title">Latest Confirmed Orders</h2>
+          </div>
+          <button type="button" class="card-action">View all ›</button>
+        </header>
+        <div class="card-body no-pad table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Client</th>
+                <th>Client PO</th>
+                <th class="text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="ordersTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const BRAND = '#0076BA', GREEN = '#16A34A', RED = '#DC2626', AMBER = '#D97706', PURPLE = '#7C3AED', SLATE = '#94A3B8';
+    const PERIODS = ['This Month', 'Last Month', 'This Quarter', 'FY 2026-27', 'Custom Range'];
+    const NEW_ITEMS = ['New Inquiry', 'New Quotation', 'New Purchase Requisition', 'Add Vendor', 'Schedule Meeting'];
+
+    const KPIS = [
+      { label: 'Inquiries', value: '184', delta: 12.4, spark: [22, 28, 25, 31, 29, 36, 41], sub: 'vs 164 last period' },
+      { label: 'Active Deals', value: '62', delta: 6.8, spark: [30, 32, 31, 35, 38, 37, 41], sub: '₹ 4.82 Cr pipeline' },
+      { label: 'Quotations Sent', value: '97', delta: -3.1, spark: [18, 22, 20, 19, 23, 21, 18], sub: '₹ 3.10 Cr quoted' },
+      { label: 'Orders Confirmed', value: '41', delta: 18.2, spark: [5, 7, 6, 9, 8, 11, 12], sub: 'vs 35 last period' },
+      { label: 'Order Value', value: '₹ 2.36 Cr', delta: 9.5, spark: [12, 15, 14, 19, 18, 22, 25], sub: 'Confirmed orders' },
+      { label: 'Win Rate', value: '22.3%', delta: 2.1, spark: [18, 19, 20, 19, 21, 22, 22], sub: 'Inquiry → Order' },
+    ];
+
+    const REVENUE = [
+      { m: 'Apr', v: 148, orders: 24 }, { m: 'May', v: 172, orders: 29 }, { m: 'Jun', v: 156, orders: 26 },
+      { m: 'Jul', v: 201, orders: 34 }, { m: 'Aug', v: 188, orders: 31 }, { m: 'Sep', v: 236, orders: 39 },
+      { m: 'Oct', v: 219, orders: 36 }, { m: 'Nov', v: 264, orders: 41 },
+    ];
+
+    const FUNNEL = [
+      { stage: 'Inquiries', count: 184, pct: 100 },
+      { stage: 'Deals', count: 62, pct: 34 },
+      { stage: 'Quotations', count: 97, pct: 53 },
+      { stage: 'Orders', count: 41, pct: 22 },
+    ];
+
+    const CLIENTS = [
+      { name: 'Reliance Industries', value: 58.4 },
+      { name: 'Larsen & Toubro', value: 46.1 },
+      { name: 'Tata Projects', value: 38.7 },
+      { name: 'Adani Enterprises', value: 31.2 },
+      { name: 'Thermax Ltd', value: 24.9 },
+      { name: 'Godrej & Boyce', value: 17.3 },
+    ];
+
+    const SOURCES = [
+      { name: 'Website', value: 38, color: BRAND },
+      { name: 'Referral', value: 27, color: GREEN },
+      { name: 'Trade Show', value: 18, color: AMBER },
+      { name: 'Cold Outreach', value: 11, color: PURPLE },
+      { name: 'Other', value: 6, color: SLATE },
+    ];
+
+    const TASKS = [
+      { title: 'Follow up — L&T quotation QT-2026-0412', due: '3 days overdue', tone: 'danger' },
+      { title: 'Approve PR-0188 (Valves, Thermax)', due: '1 day overdue', tone: 'danger' },
+      { title: 'Client meeting — Tata Projects', due: 'Today, 4:00 PM', tone: 'warning' },
+      { title: 'Send revised quote — Adani Ent.', due: 'Today', tone: 'warning' },
+      { title: 'Review deal DL-0071 negotiation', due: 'Tomorrow', tone: 'info' },
+    ];
+
+    const QUOTES = [
+      { no: 'QT-2026-0431', client: 'Reliance Industries', date: '01 Dec 2026', amt: '₹ 18,40,000', status: 'Sent' },
+      { no: 'QT-2026-0430', client: 'Larsen & Toubro', date: '30 Nov 2026', amt: '₹ 9,75,500', status: 'Negotiation' },
+      { no: 'QT-2026-0427', client: 'Tata Projects', date: '28 Nov 2026', amt: '₹ 24,10,000', status: 'Won' },
+      { no: 'QT-2026-0424', client: 'Thermax Ltd', date: '26 Nov 2026', amt: '₹ 6,32,000', status: 'Sent' },
+      { no: 'QT-2026-0419', client: 'Godrej & Boyce', date: '24 Nov 2026', amt: '₹ 3,88,750', status: 'Lost' },
+    ];
+
+    const ORDERS = [
+      { no: 'SO-2026-0158', client: 'Tata Projects', po: 'TP/PO/8841', date: '01 Dec 2026', amt: '₹ 24,10,000' },
+      { no: 'SO-2026-0157', client: 'Adani Enterprises', po: 'AE-2290', date: '29 Nov 2026', amt: '₹ 12,60,000' },
+      { no: 'SO-2026-0155', client: 'Reliance Industries', po: 'RIL-77310', date: '27 Nov 2026', amt: '₹ 31,25,000' },
+      { no: 'SO-2026-0152', client: 'Thermax Ltd', po: 'THX/1145', date: '25 Nov 2026', amt: '₹ 7,90,000' },
+      { no: 'SO-2026-0149', client: 'Larsen & Toubro', po: 'LT-5502', date: '22 Nov 2026', amt: '₹ 15,48,000' },
+    ];
+
+    const STATUS_CHIP = {
+      Sent: 'chip-sky',
+      Negotiation: 'chip-amber',
+      Won: 'chip-emerald',
+      Lost: 'chip-red',
+      danger: 'chip-red',
+      warning: 'chip-amber',
+      info: 'chip-sky',
+    };
+
+    // Dropdowns
+    let currentPeriod = 'FY 2026-27';
+    const periodBtn = document.getElementById('periodBtn');
+    const periodMenu = document.getElementById('periodMenu');
+    const newBtn = document.getElementById('newBtn');
+    const newMenu = document.getElementById('newMenu');
+
+    function renderMenus() {
+      periodMenu.innerHTML = PERIODS.map((p) =>
+        `<button type="button" class="dropdown-item ${p === currentPeriod ? 'active' : ''}" data-period="${p}">${p}</button>`
+      ).join('');
+      newMenu.innerHTML = NEW_ITEMS.map((n) =>
+        `<button type="button" class="dropdown-item">${n}</button>`
+      ).join('');
+    }
+    renderMenus();
+
+    periodBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      newMenu.classList.remove('open');
+      periodMenu.classList.toggle('open');
+    });
+    newBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      periodMenu.classList.remove('open');
+      newMenu.classList.toggle('open');
+    });
+    periodMenu.addEventListener('click', (e) => {
+      const p = e.target.getAttribute('data-period');
+      if (p) {
+        currentPeriod = p;
+        document.getElementById('periodLabel').textContent = p;
+        renderMenus();
+      }
+      periodMenu.classList.remove('open');
+    });
+    newMenu.addEventListener('click', () => newMenu.classList.remove('open'));
+    document.addEventListener('click', () => {
+      periodMenu.classList.remove('open');
+      newMenu.classList.remove('open');
+    });
+
+    // KPI Cards
+    function sparkSvg(data, color) {
+      const max = Math.max(...data), min = Math.min(...data);
+      const pts = data.map((v, i) => `${(i / (data.length - 1)) * 80},${26 - ((v - min) / (max - min || 1)) * 22}`).join(' ');
+      return `<svg width="80" height="28" viewBox="0 0 80 28"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+
+    document.getElementById('kpiGrid').innerHTML = KPIS.map((k) => {
+      const up = k.delta >= 0;
+      const color = up ? GREEN : RED;
+      const arrow = up
+        ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>`
+        : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg>`;
+      return `
+        <div class="kpi-card">
+          <span class="kpi-label">${k.label}</span>
+          <div class="kpi-row">
+            <span class="kpi-value">${k.value}</span>
+            ${sparkSvg(k.spark, color)}
+          </div>
+          <div class="kpi-foot">
+            <span class="kpi-delta" style="color:${color}">${arrow}${Math.abs(k.delta)}%</span>
+            <span class="kpi-sub">${k.sub}</span>
+          </div>
+        </div>`;
+    }).join('');
+
+    // Area Chart SVG
+    let currentMetric = 'Order Value';
+    function renderAreaChart() {
+      const wrap = document.getElementById('revenueChartWrap');
+      const tooltip = document.getElementById('revenueTooltip');
+      const key = currentMetric === 'Order Value' ? 'v' : 'orders';
+      const suffix = currentMetric === 'Order Value' ? ' L' : ' orders';
+      const prefix = currentMetric === 'Order Value' ? '₹ ' : '';
+      document.getElementById('metricHeadline').textContent = currentMetric === 'Order Value' ? '₹ 2.36 Cr' : '260 Orders';
+
+      const W = 720, H = 225, padL = 36, padR = 14, padT = 12, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxVal = Math.max(...REVENUE.map((d) => d[key])) * 1.12;
+      const pts = REVENUE.map((d, i) => ({
+        x: padL + (i / (REVENUE.length - 1)) * plotW,
+        y: padT + plotH - (d[key] / maxVal) * plotH,
+        label: d.m,
+        val: d[key],
+      }));
+
+      const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const areaPath = `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${padT + plotH} L${pts[0].x.toFixed(1)},${padT + plotH} Z`;
+      const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({
+        y: padT + plotH - t * plotH,
+        val: Math.round(maxVal * t),
+      }));
+
+      wrap.querySelectorAll('svg').forEach((el) => el.remove());
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.style.width = '100%';
+      svg.style.height = '225px';
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="revFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${BRAND}" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="${BRAND}" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        ${ticks.map((t) => `
+          <line x1="${padL}" y1="${t.y}" x2="${W - padR}" y2="${t.y}" stroke="#E2E8F0" stroke-dasharray="3 3" />
+          <text x="${padL - 8}" y="${t.y + 4}" text-anchor="end" font-size="11" fill="${SLATE}">${t.val}</text>
+        `).join('')}
+        <path d="${areaPath}" fill="url(#revFill)" />
+        <path d="${linePath}" fill="none" stroke="${BRAND}" stroke-width="2.2" stroke-linejoin="round" />
+        ${pts.map((p, idx) => `
+          <text x="${p.x}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${SLATE}">${p.label}</text>
+          <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="${BRAND}" stroke="#fff" stroke-width="1.5" style="cursor:pointer;" data-idx="${idx}" />
+        `).join('')}
+      `;
+      wrap.prepend(svg);
+
+      svg.querySelectorAll('circle').forEach((c) => {
+        c.addEventListener('mouseenter', (e) => {
+          const p = pts[Number(e.target.getAttribute('data-idx'))];
+          tooltip.innerHTML = `<strong>${p.label}</strong>: ${prefix}${p.val}${suffix}`;
+          tooltip.style.display = 'block';
+          tooltip.style.left = `${(p.x / W) * wrap.clientWidth - 36}px`;
+          tooltip.style.top = `${Math.max(4, (p.y / H) * 225 - 38)}px`;
+        });
+        c.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+      });
+    }
+    renderAreaChart();
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMetric = btn.getAttribute('data-metric');
+        renderAreaChart();
+      });
+    });
+
+    // Funnel bars
+    document.getElementById('funnelBars').innerHTML = FUNNEL.map((f, i) => `
+      <div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+          <span style="font-weight:500;color:var(--heading);">${f.stage}</span>
+          <span style="color:var(--text-muted);"><strong style="color:var(--heading);">${f.count}</strong> · ${f.pct}%</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${f.pct}%;opacity:${1 - i * 0.18};"></div>
+        </div>
+      </div>
+    `).join('');
+
+    // Top Clients
+    const maxClient = CLIENTS[0].value;
+    document.getElementById('topClientsList').innerHTML = CLIENTS.map((c) => `
+      <li>
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+          <span style="color:var(--heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px;">${c.name}</span>
+          <span style="font-weight:500;color:var(--heading);white-space:nowrap;">₹ ${c.value}</span>
+        </div>
+        <div class="bar-track thin"><div class="bar-fill" style="width:${(c.value / maxClient) * 100}%;"></div></div>
+      </li>
+    `).join('');
+
+    // Lead Sources Donut SVG
+    (function renderDonut() {
+      const total = SOURCES.reduce((s, x) => s + x.value, 0);
+      const r = 54, c = 2 * Math.PI * r;
+      let offset = 0;
+      const circles = SOURCES.map((s) => {
+        const len = (s.value / total) * c;
+        const gap = 2;
+        const dash = `${Math.max(0, len - gap)} ${c}`;
+        const el = `<circle cx="72" cy="72" r="${r}" fill="none" stroke="${s.color}" stroke-width="20" stroke-dasharray="${dash}" stroke-dashoffset="${-offset}" />`;
+        offset += len;
+        return el;
+      }).join('');
+      document.getElementById('sourcesDonut').innerHTML = `
+        <svg width="144" height="144" viewBox="0 0 144 144" style="transform:rotate(-90deg);">${circles}</svg>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;">
+          <span style="font-size:18px;font-weight:600;color:var(--heading);line-height:1;">184</span>
+          <span style="font-size:10px;color:var(--text-muted);">inquiries</span>
+        </div>`;
+      document.getElementById('sourcesLegend').innerHTML = SOURCES.map((s) => `
+        <li style="display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:8px;margin-top:6px;">
+          <span style="display:inline-flex;align-items:center;gap:8px;color:var(--heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <span style="width:10px;height:10px;border-radius:2px;background:${s.color};flex-shrink:0;"></span>${s.name}
+          </span>
+          <span style="color:var(--text-muted);">${s.value}%</span>
+        </li>
+      `).join('');
+    })();
+
+    // Tasks
+    document.getElementById('tasksList').innerHTML = TASKS.map((t) => {
+      const icon = t.tone === 'danger'
+        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`
+        : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+      return `
+        <li class="task-item">
+          <span style="margin-top:2px;">${icon}</span>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:12px;font-weight:500;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${t.title}</div>
+            <div style="margin-top:4px;"><span class="chip ${STATUS_CHIP[t.tone]}">${t.due}</span></div>
+          </div>
+        </li>`;
+    }).join('');
+
+    // Tables
+    document.getElementById('quotesTableBody').innerHTML = QUOTES.map((q) => `
+      <tr>
+        <td><div class="link-code">${q.no}</div><div class="sub-date">${q.date}</div></td>
+        <td>${q.client}</td>
+        <td class="text-right nowrap" style="font-weight:500;">${q.amt}</td>
+        <td><span class="chip ${STATUS_CHIP[q.status]}">${q.status}</span></td>
+      </tr>
+    `).join('');
+
+    document.getElementById('ordersTableBody').innerHTML = ORDERS.map((o) => `
+      <tr>
+        <td><div class="link-code">${o.no}</div><div class="sub-date">${o.date}</div></td>
+        <td>${o.client}</td>
+        <td style="color:var(--text-muted);">${o.po}</td>
+        <td class="text-right nowrap" style="font-weight:500;">${o.amt}</td>
+      </tr>
+    `).join('');
+  </script>
+</body>
+</html>
