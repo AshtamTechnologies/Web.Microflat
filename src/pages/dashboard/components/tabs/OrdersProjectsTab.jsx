@@ -85,6 +85,14 @@ export default function OrdersProjectsTab({
     })
     .slice(0, 5);
 
+  const confirmedOrdersLink = (() => {
+    const qp = new URLSearchParams();
+    if (fromDate) qp.set('fromDate', fromDate);
+    if (toDate) qp.set('toDate', toDate);
+    qp.set('status', 'Confirmed');
+    return `/sales-orders?${qp.toString()}`;
+  })();
+
   return (
     <div className="space-y-6">
       {/* ── 1. Sales Orders KPIs ──────────────────────────────────────────── */}
@@ -97,7 +105,7 @@ export default function OrdersProjectsTab({
           iconColor="text-emerald-600"
           iconBg="bg-emerald-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/sales-orders')}
+          onClick={() => navigate(confirmedOrdersLink)}
         />
 
         <MetricCard
@@ -108,7 +116,7 @@ export default function OrdersProjectsTab({
           iconColor="text-sky-600"
           iconBg="bg-sky-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/sales-orders')}
+          onClick={() => navigate(confirmedOrdersLink)}
         />
       </div>
 
@@ -117,7 +125,7 @@ export default function OrdersProjectsTab({
         title="Orders Confirmed Each Month"
         subtitle="Value of confirmed orders, month by month (₹)"
         actionText="All Orders"
-        actionLink="/sales-orders"
+        actionLink={confirmedOrdersLink}
         isLoading={isLoading}
         error={error}
         isEmpty={!isLoading && trendData.length === 0}
@@ -133,6 +141,7 @@ export default function OrdersProjectsTab({
         subtitle="Most recent confirmed orders with the client's PO number"
         actionText="All Sales Orders"
         actionLink="/sales-orders"
+        minHeight="min-h-0"
         isLoading={isLoading}
         isEmpty={!isLoading && latestConfirmedOrders.length === 0}
         emptyTitle="No orders"

@@ -65,7 +65,6 @@ export const QUICK_PRESETS = [
   { value: 'LAST_MONTH', label: 'Last Month' },
   { value: 'THIS_QUARTER', label: 'This Quarter' },
   { value: 'LAST_30_DAYS', label: 'Last 30 Days' },
-  { value: 'ALL', label: 'All Time' },
 ];
 
 export const CUSTOM_PRESET = { value: 'CUSTOM', label: 'Custom range…' };
@@ -101,7 +100,10 @@ export function getDatesFromPreset(preset, financialYears = []) {
       };
     case 'THIS_QUARTER': {
       const qMonth = Math.floor(month / 3) * 3;
-      return { fromDate: toLocalISO(new Date(year, qMonth, 1)), toDate: today };
+      return {
+        fromDate: toLocalISO(new Date(year, qMonth, 1)),
+        toDate: toLocalISO(new Date(year, qMonth + 3, 0)),
+      };
     }
     case 'LAST_30_DAYS':
       return { fromDate: toLocalISO(new Date(year, month, now.getDate() - 29)), toDate: today };

@@ -1,6 +1,9 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import DashboardPreviewPage from './pages/DashboardPreviewPage';
+import DashboardTabsPreviewPage from './pages/DashboardTabsPreviewPage';
+import CrmDashboardStaticPage from './pages/crmDashboard/CrmDashboardStaticPage';
 import DelegationPage from './pages/delegation/DelegationPage';
 import AllDelegationsPage from './pages/delegation/AllDelegationsPage';
 import DelegationFormPage from './pages/delegation/DelegationFormPage';
@@ -244,6 +247,9 @@ export default function App() {
               }
             >
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/dashboard-preview" element={<DashboardPreviewPage />} />
+              <Route path="/dashboard-preview-tabs" element={<DashboardTabsPreviewPage />} />
+              <Route path="/crm-dashboard" element={<CrmDashboardStaticPage />} />
               <Route path="/my-queue" element={<MyQueuePage />} />
               <Route path="/delegation" element={<DelegationPage />} />
               <Route path="/delegation/all" element={<AllDelegationsPage />} />

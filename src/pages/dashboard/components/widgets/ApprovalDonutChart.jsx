@@ -29,11 +29,11 @@ function renderActiveShape(props) {
   );
 }
 
-function CustomPieTooltip({ active, payload }) {
+function CustomPieTooltip({ active, payload, unitLabel = 'requests' }) {
   if (active && payload && payload.length) {
     const data = payload[0];
     return (
-      <div className="bg-bg/95 backdrop-blur-md border border-border px-3 py-2 rounded-xl shadow-lg text-xs">
+      <div className="bg-bg/95 backdrop-blur-md border border-border px-3 py-2 rounded-xl shadow-lg text-xs whitespace-nowrap">
         <div className="flex items-center gap-2">
           <span
             className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -42,7 +42,7 @@ function CustomPieTooltip({ active, payload }) {
           <span className="font-semibold text-heading">{data.name}</span>
         </div>
         <div className="mt-1 text-text-muted font-mono">
-          <strong className="text-heading font-medium">{data.value}</strong> requests ({data.payload.percentage || '0'}%)
+          <strong className="text-heading font-medium">{data.value}</strong> {unitLabel} ({data.payload.percentage || '0'}%)
         </div>
       </div>
     );
@@ -50,7 +50,13 @@ function CustomPieTooltip({ active, payload }) {
   return null;
 }
 
-export default function ApprovalDonutChart({ data = [], total = 0, onSegmentClick }) {
+export default function ApprovalDonutChart({
+  data = [],
+  total = 0,
+  centerLabel = 'Pending',
+  unitLabel = 'requests',
+  onSegmentClick,
+}) {
   const [activeIndex, setActiveIndex] = useState(null);
 
   if (!data || data.length === 0 || total === 0) {
@@ -67,7 +73,12 @@ export default function ApprovalDonutChart({ data = [], total = 0, onSegmentClic
       <div className="relative w-[180px] h-[180px] shrink-0">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <RechartsTooltip content={<CustomPieTooltip />} />
+            <RechartsTooltip
+              content={<CustomPieTooltip unitLabel={unitLabel} />}
+              position={{ x: 10, y: -52 }}
+              allowEscapeViewBox={{ x: true, y: true }}
+              wrapperStyle={{ zIndex: 30, pointerEvents: 'none' }}
+            />
             <Pie
               data={data}
               dataKey="value"
@@ -97,7 +108,7 @@ export default function ApprovalDonutChart({ data = [], total = 0, onSegmentClic
             {total}
           </span>
           <span className="text-[10px] uppercase font-semibold text-text-muted tracking-wider">
-            Pending
+            {centerLabel}
           </span>
         </div>
       </div>

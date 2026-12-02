@@ -737,7 +737,7 @@ export default function InquiriesPage() {
           />
         </div>
 
-        <div className="w-full sm:w-36">
+        <div className="w-full sm:w-48">
           <DatePicker
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
@@ -746,7 +746,7 @@ export default function InquiriesPage() {
           />
         </div>
 
-        <div className="w-full sm:w-36">
+        <div className="w-full sm:w-48">
           <DatePicker
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}

@@ -71,7 +71,7 @@ export default function ChartCard({
       </div>
 
       {/* Body */}
-      <div className={`flex-1 flex flex-col justify-center ${minHeight} relative`}>
+      <div className={`flex-1 flex flex-col ${isLoading || error || isEmpty ? 'justify-center' : 'justify-start'} ${minHeight} relative`}>
         {isLoading ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 space-y-3 animate-pulse">
             <div className="w-full h-40 bg-border/40 rounded-xl" />
