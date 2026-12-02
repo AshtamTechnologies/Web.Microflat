@@ -107,7 +107,11 @@ async function enhancePendingDelivery(params) {
   return mapReportResponse(response, (row) => {
     const daysLeft = numberValue(row.daysLeft);
     const isOverdue =
-      daysLeft === undefined ? undefined : daysLeft < 0 ? 'Overdue' : 'On Schedule';
+      row.isOverdue !== undefined && row.isOverdue !== null
+        ? row.isOverdue
+        : daysLeft === undefined
+          ? undefined
+          : daysLeft < 0;
     const dispatchUrgency =
       daysLeft === undefined
         ? undefined
@@ -184,6 +188,70 @@ async function enhanceProjectCost(params) {
   });
 }
 
+async function enhanceSalesFunnel(params) {
+  const response = await reportService.getSalesFunnel(params);
+  const stages = Array.isArray(response)
+    ? response
+    : Array.isArray(response?.stages)
+      ? response.stages
+      : Array.isArray(response?.items)
+        ? response.items
+        : [];
+
+  const mappedStages = stages.map((row) => ({
+    ...row,
+    conversionPercent: row.conversionPercent ?? row.conversionToNextPercent,
+    statusBreakdown: Array.isArray(row.byStatus)
+      ? row.byStatus.map((s) => `${s.label}: ${s.count}`).join(', ')
+      : '',
+    overallConversionPercent: response?.overallConversionPercent,
+    fromDate: response?.fromDate,
+    toDate: response?.toDate,
+  }));
+
+  if (!Array.isArray(response) && Array.isArray(response?.stages)) {
+    return { ...response, stages: mappedStages };
+  }
+  return mappedStages;
+}
+
+async function fetchMonthlyMis(params) {
+  const response = await reportService.getMonthlyMis(params);
+  const months = Array.isArray(response?.months)
+    ? response.months
+    : Array.isArray(response)
+      ? response
+      : [];
+  const mappedMonths = months.map((m) => ({
+    ...m,
+    periodLabel: m.period
+      ? new Date(`${m.period}-01T00:00:00`).toLocaleDateString('en-US', {
+          month: 'short',
+          year: 'numeric',
+        })
+      : m.period,
+  }));
+
+  if (!Array.isArray(response) && Array.isArray(response?.months)) {
+    return { ...response, months: mappedMonths };
+  }
+  return mappedMonths;
+}
+
+async function fetchQuotationExpiry(params) {
+  return reportService.getQuotationRegister({
+    expiringInDays: params?.expiringInDays || 30,
+    ...params,
+  });
+}
+
+async function fetchDormantClients(params) {
+  return reportService.getDormantClients({
+    inactiveForMonths: params?.inactiveForMonths || 6,
+    ...params,
+  });
+}
+
 export const REPORT_CONFIGS = {
   // ── Sales & CRM ───────────────────────────────────────────────────────────
   'inquiry-register': {
@@ -194,18 +262,60 @@ export const REPORT_CONFIGS = {
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Inquiry Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
+      { type: 'master', key: 'inquirySourceId', source: 'inquirySources', label: 'Lead Source' },
+      { type: 'master', key: 'priorityLevelId', source: 'priorityLevels', label: 'Priority' },
+      {
+        type: 'select',
+        key: 'status',
+        label: 'Status',
+        options: [
+          { value: '', label: 'All Statuses' },
+          { value: 'New', label: 'New' },
+          { value: 'Deal', label: 'Deal' },
+          { value: 'Quoting', label: 'Quoting' },
+          { value: 'Won', label: 'Won' },
+          { value: 'Lost', label: 'Lost' },
+        ],
+      },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
+      {
+        type: 'select',
+        key: 'isNewClient',
+        label: 'Client Type',
+        options: [
+          { value: '', label: 'All Clients' },
+          { value: 'true', label: 'New Client' },
+          { value: 'false', label: 'Existing Client' },
+        ],
+      },
       { type: 'search', key: 'Search', placeholder: 'Search inquiry no, client...' },
     ],
     columns: [
       { key: 'inquiryNo', label: 'Inquiry No', format: 'text', width: 140 },
       { key: 'inquiryDate', label: 'Date', format: 'date', width: 110 },
       { key: 'companyName', label: 'Company / Client', format: 'text', width: 220 },
-      { key: 'isNewClient', label: 'New Client?', format: 'badge', width: 110 },
+      {
+        key: 'isNewClient',
+        label: 'New Client?',
+        format: 'badge',
+        width: 110,
+        defaultVisible: false,
+        formatValue: (v) => (v === true ? 'New' : v === false ? 'Existing' : '—'),
+      },
+      { key: 'contactPersonName', label: 'Contact Person', format: 'text', width: 150, defaultVisible: false },
+      { key: 'mobileNo', label: 'Mobile No', format: 'text', width: 130, defaultVisible: false },
       { key: 'region', label: 'Region', format: 'text', width: 120 },
       { key: 'source', label: 'Source', format: 'text', width: 130 },
-      { key: 'products', label: 'Products / Items', format: 'text', width: 180 },
-      { key: 'estimateDate', label: 'Target Quote Date', format: 'date', width: 120 },
-      { key: 'daysSinceInquiry', label: 'Days Open', format: 'number', align: 'right', width: 100 },
+      {
+        key: 'products',
+        label: 'Products / Items',
+        format: 'text',
+        width: 180,
+        formatValue: (v) => (Array.isArray(v) ? v.join(', ') : v),
+      },
+      { key: 'estimateDate', label: 'Target Quote Date', format: 'date', width: 120, defaultVisible: false },
+      { key: 'daysSinceInquiry', label: 'Days Open', format: 'number', align: 'right', width: 100, defaultVisible: false },
       { key: 'priority', label: 'Priority', format: 'badge', width: 100 },
       { key: 'status', label: 'Status', format: 'badge', width: 110 },
       { key: 'assignedToName', label: 'Assigned To', format: 'text', width: 150 },
@@ -217,7 +327,11 @@ export const REPORT_CONFIGS = {
       { key: 'contactPersonName', label: 'Contact Person' },
       { key: 'email', label: 'Email' },
       { key: 'mobileNo', label: 'Phone' },
-      { key: 'isNewClient', label: 'New Client?' },
+      {
+        key: 'isNewClient',
+        label: 'New Client?',
+        formatValue: (v) => (v === true ? 'New' : v === false ? 'Existing' : '—'),
+      },
       { key: 'region', label: 'Region' },
       { key: 'source', label: 'Source' },
       { key: 'products', label: 'Products / Items' },
@@ -233,61 +347,106 @@ export const REPORT_CONFIGS = {
     title: 'Follow-up Tracker',
     subtitle: 'Ageing and upcoming client follow-ups across inquiries and active negotiations.',
     fetchFn: enhancePendingFollowUp,
+    summaryFilter: {
+      key: 'ageingBucket',
+      resolveValue: (item) => {
+        const lbl = String(item?.label || '');
+        if (lbl.includes('0-7') || lbl.includes('0–7')) return '0-7';
+        if (lbl.includes('8-15') || lbl.includes('8–15')) return '8-15';
+        if (lbl.includes('16-30') || lbl.includes('16–30')) return '16-30';
+        if (lbl.includes('30+')) return '30+';
+        return null;
+      },
+    },
     filters: [
+      {
+        type: 'select',
+        key: 'ageingBucket',
+        label: 'Ageing Bucket',
+        options: [
+          { value: '', label: 'All Buckets' },
+          { value: '0-7', label: '0-7 Days' },
+          { value: '8-15', label: '8-15 Days' },
+          { value: '16-30', label: '16-30 Days' },
+          { value: '30+', label: '30+ Days' },
+        ],
+      },
+      {
+        type: 'select',
+        key: 'documentType',
+        label: 'Document Type',
+        options: [
+          { value: '', label: 'All Types' },
+          { value: 'Inquiry', label: 'Inquiry' },
+          { value: 'Deal', label: 'Deal' },
+          { value: 'Quotation', label: 'Quotation' },
+        ],
+      },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
       { type: 'search', key: 'Search', placeholder: 'Search client, doc no...' },
     ],
     columns: [
+      { key: 'documentNo', label: 'Document No', format: 'text' },
       { key: 'documentType', label: 'Doc Type', format: 'badge' },
-      { key: 'documentNo', label: 'Doc No', format: 'text' },
+      { key: 'documentDate', label: 'Document Date', format: 'date', width: 110, defaultVisible: false },
       { key: 'clientName', label: 'Client', format: 'text' },
+      { key: 'contactPersonName', label: 'Contact Person', format: 'text', defaultVisible: false },
+      { key: 'mobileNo', label: 'Mobile No', format: 'text', defaultVisible: false },
+      { key: 'priority', label: 'Priority', format: 'badge', defaultVisible: false },
+      { key: 'status', label: 'Status', format: 'badge' },
+      { key: 'value', label: 'Value (₹)', format: 'currency', align: 'right', width: 130 },
       { key: 'lastActionOn', label: 'Last Action On', format: 'date' },
+      { key: 'lastActionType', label: 'Last Action Type', format: 'badge', defaultVisible: false },
+      { key: 'lastComment', label: 'Last Comment', format: 'text', defaultVisible: false },
       { key: 'daysPending', label: 'Days Pending', format: 'number', align: 'right' },
       { key: 'ageingBucket', label: 'Ageing Bucket', format: 'badge' },
-      { key: 'value', label: 'Deal Value (₹)', format: 'currency', align: 'right', width: 130 },
-      { key: 'documentDate', label: 'Doc Date', format: 'date', width: 110 },
-      { key: 'urgencyLevel', label: 'Urgency', format: 'badge', width: 120 },
-      { key: 'assignedToName', label: 'Salesperson', format: 'text' },
-    ],
-    exportColumns: [
-      { key: 'documentType', label: 'Doc Type', format: 'badge' },
-      { key: 'documentNo', label: 'Doc No' },
-      { key: 'clientName', label: 'Client' },
-      { key: 'contactPerson', label: 'Contact Person' },
-      { key: 'email', label: 'Email' },
-      { key: 'phone', label: 'Phone' },
-      { key: 'lastActionOn', label: 'Last Action On', format: 'date' },
-      { key: 'nextFollowUpDate', label: 'Next Follow-up Date', format: 'date' },
-      { key: 'daysPending', label: 'Days Pending', format: 'number' },
-      { key: 'ageingBucket', label: 'Ageing Bucket', format: 'badge' },
-      { key: 'value', label: 'Deal Value (₹)', format: 'currency' },
-      { key: 'documentDate', label: 'Doc Date', format: 'date' },
-      { key: 'urgencyLevel', label: 'Urgency', format: 'badge' },
-      { key: 'notes', label: 'Notes / Remarks' },
-      { key: 'assignedToName', label: 'Salesperson' },
+      { key: 'assignedToName', label: 'Assigned To', format: 'text' },
     ],
   },
 
   'sales-funnel': {
     title: 'Sales Funnel',
     subtitle: 'Conversion stages and deal pipeline velocity from inquiry to won order.',
-    fetchFn: reportService.getSalesFunnel,
+    fetchFn: enhanceSalesFunnel,
+    chart: {
+      type: 'funnel',
+      title: 'Sales Funnel Stages',
+      xKey: 'stage',
+      yKey: 'count',
+      valueFormat: 'number',
+    },
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
     ],
     columns: [
       { key: 'stage', label: 'Funnel Stage', format: 'text' },
       { key: 'count', label: 'Count', format: 'number', align: 'right' },
-      { key: 'value', label: 'Value', format: 'currency', align: 'right' },
-      { key: 'conversionPercent', label: 'Conversion %', format: 'percent', align: 'right' },
+      { key: 'value', label: 'Value (₹)', format: 'currency', align: 'right' },
+      { key: 'conversionPercent', label: 'Conversion to Next %', format: 'percent', align: 'right' },
+      { key: 'dropOffCount', label: 'Drop-off Count', format: 'number', align: 'right' },
+      { key: 'dropOffPercent', label: 'Drop-off %', format: 'percent', align: 'right' },
+      { key: 'averageValue', label: 'Avg Value', format: 'currency', align: 'right' },
+      { key: 'averageDaysInStage', label: 'Avg Days in Stage', format: 'number', align: 'right' },
+      { key: 'previousPeriodCount', label: 'Prev Period', format: 'number', align: 'right' },
+      { key: 'changePercent', label: 'Change %', format: 'percent', align: 'right' },
     ],
     exportColumns: [
       { key: 'stage', label: 'Funnel Stage' },
       { key: 'count', label: 'Count', format: 'number' },
       { key: 'value', label: 'Value', format: 'currency' },
-      { key: 'conversionPercent', label: 'Conversion %', format: 'percent' },
-      { key: 'averageDealSize', label: 'Avg Deal Size', format: 'currency' },
+      { key: 'conversionPercent', label: 'Conversion to Next %', format: 'percent' },
+      { key: 'dropOffCount', label: 'Drop-off Count', format: 'number' },
+      { key: 'dropOffPercent', label: 'Drop-off %', format: 'percent' },
+      { key: 'averageValue', label: 'Avg Value', format: 'currency' },
+      { key: 'averageDaysInStage', label: 'Avg Days in Stage', format: 'number' },
+      { key: 'previousPeriodCount', label: 'Previous Period Count', format: 'number' },
+      { key: 'changePercent', label: 'Change vs Previous %', format: 'percent' },
+      { key: 'statusBreakdown', label: 'Status Breakdown' },
+      { key: 'overallConversionPercent', label: 'Overall Conversion %', format: 'percent' },
     ],
   },
 
@@ -295,19 +454,55 @@ export const REPORT_CONFIGS = {
     title: 'Loss Reason Analysis',
     subtitle: 'Dropped inquiries and lost negotiations with categorized loss reasons.',
     fetchFn: reportService.getLostBusiness,
+    summaryFilter: {
+      key: 'documentType',
+      resolveValue: (item) => {
+        const lbl = String(item?.label || '').toLowerCase();
+        if (lbl.includes('inquiry') || lbl.includes('inquiries')) return 'Inquiry';
+        if (lbl.includes('deal')) return 'Deal';
+        if (lbl.includes('order')) return 'OrderConfirmation';
+        return null;
+      },
+    },
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Lost Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
-      { type: 'search', key: 'Search', placeholder: 'Search client, reason...' },
+      { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
+      {
+        type: 'select',
+        key: 'documentType',
+        label: 'Document Type',
+        options: [
+          { value: '', label: 'All Types' },
+          { value: 'Inquiry', label: 'Inquiry' },
+          { value: 'Deal', label: 'Deal' },
+          { value: 'OrderConfirmation', label: 'Order Confirmation' },
+        ],
+      },
+      { type: 'search', key: 'reason', placeholder: 'Search loss reason...' },
     ],
     columns: [
-      { key: 'documentType', label: 'Type', format: 'badge' },
-      { key: 'documentNo', label: 'Doc No', format: 'text' },
-      { key: 'clientName', label: 'Client', format: 'text' },
-      { key: 'value', label: 'Lost Value', format: 'currency', align: 'right' },
+      { key: 'documentNo', label: 'Document No', format: 'text' },
+      { key: 'documentType', label: 'Doc Type', format: 'badge' },
+      { key: 'inquiryNo', label: 'Inquiry No', format: 'text', defaultVisible: false },
       { key: 'lostOn', label: 'Lost Date', format: 'date' },
-      { key: 'reason', label: 'Reason', format: 'text' },
+      { key: 'clientName', label: 'Client Name', format: 'text' },
+      { key: 'contactPersonName', label: 'Contact Person', format: 'text', defaultVisible: false },
+      { key: 'region', label: 'Region', format: 'text', defaultVisible: false },
+      { key: 'leadSource', label: 'Lead Source', format: 'text', defaultVisible: false },
+      {
+        key: 'products',
+        label: 'Products',
+        format: 'text',
+        formatValue: (val) => (Array.isArray(val) ? val.join(', ') : val || '—'),
+      },
+      { key: 'value', label: 'Value Lost', format: 'currency', align: 'right' },
+      { key: 'currencyCode', label: 'Currency', format: 'text', defaultVisible: false },
+      { key: 'reason', label: 'Reason for Loss', format: 'text' },
+      { key: 'lastQuotedValue', label: 'Last Quoted Value', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'daysInPipeline', label: 'Days in Pipeline', format: 'number', align: 'right' },
       { key: 'assignedToName', label: 'Assigned To', format: 'text' },
     ],
     exportColumns: [
@@ -327,19 +522,35 @@ export const REPORT_CONFIGS = {
     title: 'Lead Channel ROI',
     subtitle: 'Effectiveness and conversion rates across different marketing and inquiry channels.',
     fetchFn: reportService.getLeadSourcePerformance,
+    chart: {
+      type: 'bar',
+      title: 'Revenue by Lead Source',
+      xKey: 'sourceName',
+      yKey: 'orderValue',
+      yLabel: 'Order Value',
+      valueFormat: 'currency',
+    },
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
     ],
     columns: [
       { key: 'sourceName', label: 'Lead Source', format: 'text' },
       { key: 'inquiries', label: 'Inquiries', format: 'number', align: 'right' },
+      { key: 'sharePercent', label: 'Share %', format: 'percent', align: 'right', defaultVisible: false },
+      { key: 'open', label: 'Open', format: 'number', align: 'right', defaultVisible: false },
       { key: 'won', label: 'Won', format: 'number', align: 'right' },
       { key: 'lost', label: 'Lost', format: 'number', align: 'right' },
-      { key: 'orders', label: 'Orders Won', format: 'number', align: 'right' },
-      { key: 'conversionPercent', label: 'Win Rate %', format: 'percent', align: 'right' },
-      { key: 'orderValue', label: 'Total Revenue', format: 'currency', align: 'right' },
+      { key: 'conversionPercent', label: 'Conversion %', format: 'percent', align: 'right' },
+      { key: 'quotations', label: 'Quotations', format: 'number', align: 'right' },
+      { key: 'quotedValue', label: 'Quoted Value', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'orders', label: 'Orders', format: 'number', align: 'right' },
+      { key: 'orderValue', label: 'Order Value', format: 'currency', align: 'right' },
+      { key: 'averageOrderValue', label: 'Avg Order Value', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'revenueSharePercent', label: 'Revenue Share %', format: 'percent', align: 'right', defaultVisible: false },
+      { key: 'averageCycleDays', label: 'Avg Cycle Days', format: 'number', align: 'right' },
     ],
     exportColumns: [
       { key: 'sourceName', label: 'Lead Source' },
@@ -357,10 +568,35 @@ export const REPORT_CONFIGS = {
     title: 'Active Deals',
     subtitle: 'Active opportunities in pipeline with expected values and negotiation stages.',
     fetchFn: enhanceDealPipeline,
+    summaryFilter: {
+      key: 'dealStatusId',
+      resolveValue: (item) => {
+        const lbl = String(item?.label || '').toLowerCase();
+        if (lbl.includes('open')) return '1';
+        if (lbl.includes('hold')) return '2';
+        if (lbl.includes('won')) return '3';
+        if (lbl.includes('lost')) return '4';
+        return null;
+      },
+    },
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Deal Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      {
+        type: 'select',
+        key: 'dealStatusId',
+        label: 'Deal Status',
+        options: [
+          { value: '', label: 'Default (Open & On Hold)' },
+          { value: '1', label: 'Open' },
+          { value: '2', label: 'On Hold' },
+          { value: '3', label: 'Won' },
+          { value: '4', label: 'Lost' },
+        ],
+      },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
       { type: 'search', key: 'Search', placeholder: 'Search deal no, client...' },
     ],
     columns: [
@@ -404,6 +640,8 @@ export const REPORT_CONFIGS = {
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Quotation Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
       { type: 'search', key: 'Search', placeholder: 'Search quotation no, client...' },
     ],
     columns: [
@@ -413,13 +651,13 @@ export const REPORT_CONFIGS = {
       { key: 'inquiryNo', label: 'Inquiry No', format: 'text' },
       { key: 'revisionNo', label: 'Rev No', format: 'number', align: 'right' },
       { key: 'totalAmount', label: 'Total Amount', format: 'currency', align: 'right' },
-      { key: 'subTotal', label: 'Base Value (₹)', format: 'currency', align: 'right', width: 130 },
-      { key: 'taxAmount', label: 'Tax / GST (₹)', format: 'currency', align: 'right', width: 120 },
+      { key: 'subTotal', label: 'Base Value (₹)', format: 'currency', align: 'right', width: 130, defaultVisible: false },
+      { key: 'taxAmount', label: 'Tax / GST (₹)', format: 'currency', align: 'right', width: 120, defaultVisible: false },
       { key: 'approvalStatus', label: 'Approval', format: 'badge', width: 110 },
-      { key: 'revisionCount', label: 'Revisions', format: 'number', align: 'right', width: 100 },
-      { key: 'taxRatePercent', label: 'Tax Rate %', format: 'percent', align: 'right', width: 110 },
+      { key: 'revisionCount', label: 'Revisions', format: 'number', align: 'right', width: 100, defaultVisible: false },
+      { key: 'taxRatePercent', label: 'Tax Rate %', format: 'percent', align: 'right', width: 110, defaultVisible: false },
       { key: 'validUntil', label: 'Valid Until', format: 'date' },
-      { key: 'daysToExpiry', label: 'Days Left', format: 'number', align: 'right' },
+      { key: 'daysToExpiry', label: 'Days Left', format: 'number', align: 'right', defaultVisible: false },
       { key: 'status', label: 'Status', format: 'badge' },
       { key: 'assignedToName', label: 'Assigned To', format: 'text' },
     ],
@@ -455,17 +693,25 @@ export const REPORT_CONFIGS = {
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
+      { type: 'master', key: 'productId', source: 'products', label: 'Product' },
       { type: 'search', key: 'Search', placeholder: 'Search client, quotation...' },
     ],
     columns: [
-      { key: 'quotationNo', label: 'Quotation No', format: 'text' },
-      { key: 'quotationDate', label: 'Date', format: 'date' },
-      { key: 'clientName', label: 'Client', format: 'text' },
-      { key: 'firstQuotedValue', label: 'First Quote', format: 'currency', align: 'right' },
-      { key: 'finalQuotedValue', label: 'Final Quote', format: 'currency', align: 'right' },
-      { key: 'discount', label: 'Discount', format: 'currency', align: 'right' },
-      { key: 'discountPercent', label: 'Discount %', format: 'percent', align: 'right' },
-      { key: 'status', label: 'Status', format: 'badge' },
+      { key: 'quotationNo', label: 'Quotation No', format: 'text', width: 150 },
+      { key: 'quotationDate', label: 'Date', format: 'date', width: 110 },
+      { key: 'clientName', label: 'Client', format: 'text', width: 200 },
+      { key: 'firstQuotedValue', label: 'First Quote', format: 'currency', align: 'right', width: 135 },
+      { key: 'finalQuotedValue', label: 'Final Quote', format: 'currency', align: 'right', width: 135 },
+      { key: 'clientCounterValue', label: 'Client Counter Value', format: 'currency', align: 'right', width: 150, defaultVisible: false },
+      { key: 'discount', label: 'Discount', format: 'currency', align: 'right', width: 125 },
+      { key: 'discountPercent', label: 'Discount %', format: 'percent', align: 'right', width: 110 },
+      { key: 'status', label: 'Status', format: 'badge', width: 115 },
+      { key: 'orderNo', label: 'Order No', format: 'text', width: 150 },
+      { key: 'orderDate', label: 'Order Date', format: 'date', width: 115, defaultVisible: false },
+      { key: 'orderValue', label: 'Order Value', format: 'currency', align: 'right', width: 135, defaultVisible: false },
+      { key: 'assignedToName', label: 'Assigned To', format: 'text', width: 150 },
     ],
     exportColumns: [
       { key: 'quotationNo', label: 'Source Quote No' },
@@ -473,37 +719,67 @@ export const REPORT_CONFIGS = {
       { key: 'clientName', label: 'Client' },
       { key: 'firstQuotedValue', label: 'First Quoted Value', format: 'currency' },
       { key: 'finalQuotedValue', label: 'Final Quoted Value', format: 'currency' },
+      { key: 'clientCounterValue', label: 'Client Counter Value', format: 'currency' },
       { key: 'discount', label: 'Discount Amount', format: 'currency' },
       { key: 'discountPercent', label: 'Discount %', format: 'percent' },
       { key: 'marginVerdict', label: 'Margin Concession' },
       { key: 'status', label: 'Status', format: 'badge' },
+      { key: 'orderNo', label: 'Order No' },
+      { key: 'orderDate', label: 'Order Date', format: 'date' },
+      { key: 'orderValue', label: 'Order Value', format: 'currency' },
+      { key: 'assignedToName', label: 'Assigned To' },
       { key: 'approvedBy', label: 'Approved By' },
       { key: 'remarks', label: 'Discount Remarks' },
     ],
   },
 
   'order-book': {
-    title: 'Confirmed Orders',
-    subtitle: 'Confirmed sales orders booked, order values, and fulfillment progress.',
+    title: 'Order Register',
+    subtitle: 'Confirmed sales orders booked, tax breakdown, order values, and delivery commitments.',
     fetchFn: enhanceOrderBook,
+    chart: {
+      type: 'bar',
+      title: 'Monthly Order Value',
+      dataKey: 'months',
+      xKey: 'period',
+      yKey: 'value',
+      yLabel: 'Order Value',
+      valueFormat: 'currency',
+    },
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Order Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
+      {
+        type: 'select',
+        key: 'status',
+        label: 'Status',
+        options: [
+          { value: '', label: 'All Statuses' },
+          { value: 'Draft', label: 'Draft' },
+          { value: 'Confirmed', label: 'Confirmed' },
+          { value: 'Cancelled', label: 'Cancelled' },
+        ],
+      },
       { type: 'search', key: 'Search', placeholder: 'Search order no, client...' },
     ],
     columns: [
       { key: 'orderConfirmationNo', label: 'Order No', format: 'text' },
       { key: 'orderConfirmationDate', label: 'Order Date', format: 'date' },
+      { key: 'quotationNo', label: 'Quotation No', format: 'text', width: 140 },
       { key: 'clientName', label: 'Client', format: 'text' },
-      { key: 'clientPoNo', label: 'PO No', format: 'text' },
+      { key: 'clientPoNo', label: 'Client PO No', format: 'text', defaultVisible: false },
+      { key: 'clientPoDate', label: 'Client PO Date', format: 'date', width: 110, defaultVisible: false },
+      { key: 'currencyCode', label: 'Currency', format: 'text', width: 90, defaultVisible: false },
+      { key: 'subTotal', label: 'Sub Total', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'otherCharges', label: 'Other Charges', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'taxAmount', label: 'Tax Amount', format: 'currency', align: 'right', defaultVisible: false },
       { key: 'totalAmount', label: 'Total Amount', format: 'currency', align: 'right' },
-      { key: 'quotationNo', label: 'Source Quote No', format: 'text', width: 140 },
-      { key: 'clientPoDate', label: 'PO Date', format: 'date', width: 110 },
-      { key: 'paymentTerm', label: 'Payment Terms', format: 'text', width: 150 },
-      { key: 'processingLeadTimeDays', label: 'Booking Lead Time (Days)', format: 'number', align: 'right', width: 150 },
-      { key: 'expectedDeliveryDate', label: 'Delivery Date', format: 'date' },
+      { key: 'paymentTerm', label: 'Payment Term', format: 'text', width: 150 },
+      { key: 'expectedDeliveryDate', label: 'Expected Delivery', format: 'date' },
       { key: 'status', label: 'Status', format: 'badge' },
+      { key: 'assignedToName', label: 'Assigned To', format: 'text' },
     ],
     exportColumns: [
       { key: 'orderConfirmationNo', label: 'Order No' },
@@ -530,37 +806,46 @@ export const REPORT_CONFIGS = {
     fetchFn: enhancePendingDelivery,
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Expected Date Range' },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
       { type: 'search', key: 'Search', placeholder: 'Search order no, client...' },
       { type: 'boolean', key: 'OverdueOnly', label: 'Overdue Only' },
     ],
     columns: [
       { key: 'orderConfirmationNo', label: 'Order No', format: 'text' },
-      { key: 'orderConfirmationDate', label: 'Order Date', format: 'date' },
-      { key: 'clientName', label: 'Client', format: 'text' },
-      { key: 'totalQuantity', label: 'Quantity', format: 'number', align: 'right' },
-      { key: 'totalAmount', label: 'Total Amount', format: 'currency', align: 'right' },
+      { key: 'orderConfirmationDate', label: 'Order Date', format: 'date', defaultVisible: false },
+      { key: 'clientName', label: 'Client Name', format: 'text' },
+      { key: 'clientPoNo', label: 'Client PO No', format: 'text', width: 130, defaultVisible: false },
+      {
+        key: 'lines',
+        label: 'Products',
+        format: 'text',
+        formatValue: (val) =>
+          Array.isArray(val)
+            ? val.map((l) => `${l.productName || l.name} (${l.quantity ?? ''} ${l.uom ?? ''})`.trim()).join(', ')
+            : '—',
+      },
+      { key: 'totalQuantity', label: 'Total Qty', format: 'number', align: 'right' },
+      { key: 'totalAmount', label: 'Order Value', format: 'currency', align: 'right' },
+      { key: 'paymentTerm', label: 'Payment Term', format: 'text', defaultVisible: false },
+      { key: 'deliveryTerms', label: 'Delivery Terms', format: 'text', defaultVisible: false },
+      {
+        key: 'deliveryCity',
+        label: 'City / State',
+        format: 'text',
+        defaultVisible: false,
+        formatValue: (val, row) => [val, row?.deliveryState].filter(Boolean).join(', ') || '—',
+      },
       { key: 'expectedDeliveryDate', label: 'Expected Delivery', format: 'date' },
       { key: 'daysLeft', label: 'Days Left', format: 'number', align: 'right' },
-      { key: 'clientPoNo', label: 'Client PO No', format: 'text', width: 130 },
-      { key: 'isOverdue', label: 'Overdue?', format: 'badge', width: 110 },
-      { key: 'dispatchUrgency', label: 'Dispatch Urgency', format: 'badge', width: 140 },
-      { key: 'projectStatus', label: 'Status', format: 'badge' },
-    ],
-    exportColumns: [
-      { key: 'orderConfirmationNo', label: 'Order No' },
-      { key: 'orderConfirmationDate', label: 'Order Date', format: 'date' },
-      { key: 'clientName', label: 'Client' },
-      { key: 'clientPoNo', label: 'Client PO No' },
-      { key: 'totalQuantity', label: 'Quantity Ordered', format: 'number' },
-      { key: 'dispatchedQuantity', label: 'Dispatched Qty', format: 'number' },
-      { key: 'balanceQuantity', label: 'Balance Qty', format: 'number' },
-      { key: 'totalAmount', label: 'Total Amount', format: 'currency' },
-      { key: 'expectedDeliveryDate', label: 'Expected Delivery Date', format: 'date' },
-      { key: 'daysLeft', label: 'Days Left / Overdue', format: 'number' },
-      { key: 'isOverdue', label: 'Overdue?', format: 'badge' },
-      { key: 'dispatchUrgency', label: 'Dispatch Urgency', format: 'badge' },
-      { key: 'projectStatus', label: 'Manufacturing Status', format: 'badge' },
-      { key: 'dispatchRisk', label: 'Dispatch Risk' },
+      {
+        key: 'isOverdue',
+        label: 'Overdue',
+        format: 'badge',
+        formatValue: (val) => (val === true || val === 'Overdue' ? 'Overdue' : 'On Schedule'),
+      },
+      { key: 'projectStatus', label: 'Project Status', format: 'badge' },
+      { key: 'remarks', label: 'Order Remarks', format: 'text', defaultVisible: false },
+      { key: 'assignedToName', label: 'Assigned To', format: 'text' },
     ],
   },
 
@@ -568,10 +853,20 @@ export const REPORT_CONFIGS = {
     title: 'Sales by Product',
     subtitle: 'Quantity and volume sales breakdown by product family, category, and client.',
     fetchFn: enhanceProductSales,
+    chart: {
+      type: 'bar',
+      title: 'Sales Value by Product',
+      xKey: 'productName',
+      yKey: 'orderValue',
+      yLabel: 'Sales Value',
+      valueFormat: 'currency',
+    },
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'categoryId', source: 'productCategories', label: 'Category' },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
       { type: 'search', key: 'Search', placeholder: 'Search product...' },
     ],
     columns: [
@@ -582,11 +877,13 @@ export const REPORT_CONFIGS = {
       { key: 'orderedQuantity', label: 'Qty Ordered', format: 'number', align: 'right' },
       { key: 'orderValue', label: 'Sales Value', format: 'currency', align: 'right' },
       { key: 'averageRate', label: 'Avg Rate', format: 'currency', align: 'right' },
-      { key: 'inquiredQuantity', label: 'Inquired Qty', format: 'number', align: 'right', width: 120 },
-      { key: 'quotedQuantity', label: 'Quoted Qty', format: 'number', align: 'right', width: 120 },
-      { key: 'quotedValue', label: 'Quoted Value (₹)', format: 'currency', align: 'right', width: 130 },
-      { key: 'conversionPercent', label: 'Inquiry-to-Order %', format: 'percent', align: 'right', width: 140 },
+      { key: 'inquiredQuantity', label: 'Inquired Qty', format: 'number', align: 'right', width: 120, defaultVisible: false },
+      { key: 'quotedQuantity', label: 'Quoted Qty', format: 'number', align: 'right', width: 120, defaultVisible: false },
+      { key: 'quotedValue', label: 'Quoted Value (₹)', format: 'currency', align: 'right', width: 130, defaultVisible: false },
+      { key: 'conversionPercent', label: 'Inquiry-to-Order %', format: 'percent', align: 'right', width: 140, defaultVisible: false },
       { key: 'realizationPercent', label: 'Quote-to-Order %', format: 'percent', align: 'right', width: 140 },
+      { key: 'clientCount', label: 'No. of Clients', format: 'number', align: 'right', width: 120 },
+      { key: 'lastOrderDate', label: 'Last Order Date', format: 'date', width: 125, defaultVisible: false },
     ],
     exportColumns: [
       { key: 'productCode', label: 'Product Code' },
@@ -603,6 +900,8 @@ export const REPORT_CONFIGS = {
       { key: 'quotedValue', label: 'Quoted Value (₹)', format: 'currency' },
       { key: 'conversionPercent', label: 'Inquiry-to-Order %', format: 'percent' },
       { key: 'realizationPercent', label: 'Quote-to-Order %', format: 'percent' },
+      { key: 'clientCount', label: 'No. of Clients', format: 'number' },
+      { key: 'lastOrderDate', label: 'Last Order Date', format: 'date' },
     ],
   },
 
@@ -638,35 +937,53 @@ export const REPORT_CONFIGS = {
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
+      { type: 'number', key: 'inactiveForMonths', label: 'Inactive (Months)', min: 0, placeholder: 'e.g. 6' },
       { type: 'search', key: 'Search', placeholder: 'Search client code, name...' },
     ],
     columns: [
+      { key: 'clientCode', label: 'Client Code', format: 'text', width: 120 },
       { key: 'clientName', label: 'Client Name', format: 'text', width: 220 },
-      { key: 'inquiries', label: 'Inquiries', format: 'number', align: 'right', width: 110 },
+      { key: 'accountOwnerName', label: 'Account Owner', format: 'text', width: 150 },
+      { key: 'inquiries', label: 'Inquiries', format: 'number', align: 'right', width: 100 },
       { key: 'quotations', label: 'Quotations', format: 'number', align: 'right', width: 110 },
-      { key: 'orders', label: 'Orders', format: 'number', align: 'right', width: 100 },
-      { key: 'orderValue', label: 'Order Value', format: 'currency', align: 'right', width: 140 },
-      { key: 'winPercent', label: 'Win Rate %', format: 'percent', align: 'right', width: 110 },
+      { key: 'orders', label: 'Orders', format: 'number', align: 'right', width: 95 },
+      { key: 'winPercent', label: 'Win Rate %', format: 'percent', align: 'right', width: 105 },
+      { key: 'orderValue', label: 'Lifetime Revenue', format: 'currency', align: 'right', width: 145 },
+      { key: 'lastOrderDate', label: 'Last Order Date', format: 'date', width: 125 },
+      { key: 'monthsInactive', label: 'Months Inactive', format: 'number', align: 'right', width: 125, defaultVisible: false },
+      { key: 'clientGrade', label: 'Client Grade', format: 'badge', width: 115 },
     ],
     exportColumns: [
       { key: 'clientCode', label: 'Client Code' },
       { key: 'clientName', label: 'Client Name' },
-      { key: 'inquiries', label: 'Inquiries' },
-      { key: 'quotations', label: 'Quotations' },
-      { key: 'orders', label: 'Orders' },
-      { key: 'orderValue', label: 'Order Value', format: 'currency' },
-      { key: 'wonInquiries', label: 'Won Inquiries' },
+      { key: 'accountOwnerName', label: 'Account Owner' },
+      { key: 'inquiries', label: 'Inquiries', format: 'number' },
+      { key: 'quotations', label: 'Quotations', format: 'number' },
+      { key: 'orders', label: 'Orders', format: 'number' },
+      { key: 'orderValue', label: 'Lifetime Revenue', format: 'currency' },
+      { key: 'wonInquiries', label: 'Won Inquiries', format: 'number' },
       { key: 'winPercent', label: 'Win Rate %', format: 'percent' },
       { key: 'lastInquiryDate', label: 'Last Inquiry Date', format: 'date' },
       { key: 'lastOrderDate', label: 'Last Order Date', format: 'date' },
+      { key: 'monthsInactive', label: 'Months Inactive', format: 'number' },
+      { key: 'clientGrade', label: 'Client Grade' },
     ],
   },
 
   // ── People & Scorecards ───────────────────────────────────────────────────
   'salesperson-scorecard': {
-    title: 'Executive Sales Scorecard',
-    subtitle: 'Individual sales performance metrics, deal closures, conversion rates, and revenue.',
+    title: 'Salesperson Performance',
+    subtitle: 'Individual sales performance metrics, deal closures, conversion rates, active pipeline, and overdue follow-ups.',
     fetchFn: enhanceSalespersonScorecard,
+    chart: {
+      type: 'bar',
+      title: 'Order Value by Salesperson',
+      xKey: 'userName',
+      yKey: 'orderValue',
+      yLabel: 'Order Value',
+      valueFormat: 'currency',
+    },
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -675,27 +992,38 @@ export const REPORT_CONFIGS = {
     columns: [
       { key: 'userName', label: 'Salesperson', format: 'text' },
       { key: 'inquiries', label: 'Inquiries', format: 'number', align: 'right' },
+      { key: 'meetings', label: 'Meetings', format: 'number', align: 'right', defaultVisible: false },
       { key: 'quotations', label: 'Quotations', format: 'number', align: 'right' },
-      { key: 'orders', label: 'Orders Closed', format: 'number', align: 'right' },
+      { key: 'quotationsSent', label: 'Quotes Sent', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'orders', label: 'Orders', format: 'number', align: 'right' },
+      { key: 'orderValue', label: 'Order Value (₹)', format: 'currency', align: 'right' },
+      { key: 'averageOrderValue', label: 'Avg Order Value (₹)', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'wonInquiries', label: 'Won', format: 'number', align: 'right' },
+      { key: 'lostInquiries', label: 'Lost', format: 'number', align: 'right', defaultVisible: false },
       { key: 'winPercent', label: 'Win %', format: 'percent', align: 'right' },
-      { key: 'orderValue', label: 'Total Revenue', format: 'currency', align: 'right' },
-      { key: 'meetings', label: 'Client Meetings', format: 'number', align: 'right', width: 120 },
-      { key: 'averageCycleDays', label: 'Avg Cycle (Days)', format: 'number', align: 'right', width: 130 },
-      { key: 'aov', label: 'Avg Deal Size (₹)', format: 'currency', align: 'right', width: 140 },
-      { key: 'quoteToOrderPercent', label: 'Quote-to-Order %', format: 'percent', align: 'right', width: 140 },
+      { key: 'averageCycleDays', label: 'Avg Cycle Days', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'activeDeals', label: 'Active Deals (now)', format: 'number', align: 'right' },
+      { key: 'pipelineValue', label: 'Pipeline Value (now)', format: 'currency', align: 'right' },
+      { key: 'averageDiscountPercent', label: 'Avg Discount %', format: 'percent', align: 'right', defaultVisible: false },
+      { key: 'overdueFollowUps', label: 'Overdue Follow-ups (now)', format: 'number', align: 'right' },
     ],
     exportColumns: [
       { key: 'userName', label: 'Salesperson' },
       { key: 'inquiries', label: 'Inquiries', format: 'number' },
+      { key: 'meetings', label: 'Meetings', format: 'number' },
       { key: 'quotations', label: 'Quotations', format: 'number' },
-      { key: 'orders', label: 'Orders Closed', format: 'number' },
-      { key: 'winPercent', label: 'Win Rate %', format: 'percent' },
-      { key: 'orderValue', label: 'Total Revenue', format: 'currency' },
+      { key: 'quotationsSent', label: 'Quotations Sent', format: 'number' },
+      { key: 'orders', label: 'Orders', format: 'number' },
+      { key: 'orderValue', label: 'Order Value', format: 'currency' },
       { key: 'averageOrderValue', label: 'Avg Order Value', format: 'currency' },
-      { key: 'meetings', label: 'Client Meetings', format: 'number' },
-      { key: 'averageCycleDays', label: 'Avg Cycle (Days)', format: 'number' },
-      { key: 'aov', label: 'Avg Deal Size (₹)', format: 'currency' },
-      { key: 'quoteToOrderPercent', label: 'Quote-to-Order %', format: 'percent' },
+      { key: 'wonInquiries', label: 'Won', format: 'number' },
+      { key: 'lostInquiries', label: 'Lost', format: 'number' },
+      { key: 'winPercent', label: 'Win %', format: 'percent' },
+      { key: 'averageCycleDays', label: 'Avg Cycle Days', format: 'number' },
+      { key: 'activeDeals', label: 'Active Deals (now)', format: 'number' },
+      { key: 'pipelineValue', label: 'Pipeline Value (now)', format: 'currency' },
+      { key: 'averageDiscountPercent', label: 'Avg Discount %', format: 'percent' },
+      { key: 'overdueFollowUps', label: 'Overdue Follow-ups (now)', format: 'number' },
     ],
   },
 
@@ -781,8 +1109,11 @@ export const REPORT_CONFIGS = {
     title: 'Pending Approvals',
     subtitle: 'Pending approval requests and work-queue items with who holds them and days pending.',
     fetchFn: reportService.getPendingApprovals,
-    hideSummaryCards: true,
     filters: [
+      { type: 'master', key: 'moduleId', source: 'modules', label: 'Module' },
+      { type: 'master', key: 'userId', source: 'users', label: 'Pending With User' },
+      { type: 'master', key: 'roleId', source: 'roles', label: 'Pending With Role' },
+      { type: 'number', key: 'minDaysPending', label: 'Min Days Pending', min: 0, placeholder: 'e.g. 3' },
       {
         type: 'select',
         key: 'Source',
@@ -790,56 +1121,100 @@ export const REPORT_CONFIGS = {
         options: [
           { value: '', label: 'All Sources' },
           { value: 'Approval', label: 'Approvals' },
-          { value: 'Task', label: 'Tasks' },
+          { value: 'WorkQueue', label: 'Work Queue' },
         ],
       },
+      { type: 'boolean', key: 'mine', label: 'My Items Only' },
       { type: 'search', key: 'Search', placeholder: 'Search doc no, requested by...' },
     ],
     columns: [
-      { key: 'source', label: 'Type', format: 'badge', width: 110 },
-      { key: 'reference', label: 'Document No', format: 'text', width: 140 },
-      { key: 'moduleName', label: 'Module', format: 'badge', width: 140 },
-      { key: 'title', label: 'Subject / Title', format: 'text', width: 260 },
+      { key: 'reference', label: 'Reference No', format: 'text', width: 140 },
+      { key: 'source', label: 'Source', format: 'badge', width: 110 },
+      { key: 'moduleName', label: 'Module', format: 'badge', width: 130 },
+      { key: 'approvalType', label: 'Approval Type', format: 'text', width: 140, defaultVisible: false },
+      { key: 'referenceType', label: 'Ref Type', format: 'text', width: 110, defaultVisible: false },
+      { key: 'title', label: 'Title', format: 'text', width: 240 },
+      { key: 'description', label: 'Description', format: 'text', width: 240, defaultVisible: false },
+      { key: 'amount', label: 'Amount', format: 'currency', align: 'right', width: 120 },
+      { key: 'initiatedByName', label: 'Initiated By', format: 'text', width: 140 },
+      { key: 'initiatedOn', label: 'Initiated On', format: 'date', width: 110 },
       { key: 'pendingWith', label: 'Pending With', format: 'text', width: 140 },
-      { key: 'daysPending', label: 'Days Pending', format: 'number', align: 'right', width: 100 },
-    ],
-    exportColumns: [
-      { key: 'source', label: 'Type' },
-      { key: 'reference', label: 'Document No' },
-      { key: 'moduleName', label: 'Module' },
-      { key: 'title', label: 'Subject / Title' },
-      { key: 'initiatedByName', label: 'Requested By' },
-      { key: 'initiatedOn', label: 'Submitted On', format: 'date' },
-      { key: 'pendingWith', label: 'Pending With' },
-      { key: 'daysPending', label: 'Days Pending' },
-      { key: 'dueDate', label: 'Due Date', format: 'date' },
+      { key: 'dueDate', label: 'Due Date', format: 'date', width: 110, defaultVisible: false },
+      { key: 'daysPending', label: 'Days Pending', format: 'number', align: 'right', width: 110 },
+      {
+        key: 'isOverdue',
+        label: 'Overdue',
+        format: 'badge',
+        defaultVisible: false,
+        formatValue: (val) => (val ? 'Overdue' : 'On Schedule'),
+        width: 110,
+      },
+      {
+        key: 'actionUrl',
+        label: 'Action Link',
+        format: 'link',
+        getHref: (row) => row?.actionUrl || '',
+        formatValue: (val) => (val ? 'Open' : '—'),
+        width: 100,
+      },
     ],
   },
 
   'approval-history': {
     title: 'Approval History & Turnaround',
-    subtitle: 'Approved / rejected requests with approver, delegation, comments and turnaround hours.',
+    subtitle: 'Approved / rejected requests with approver, delegation, comments, and turnaround hours.',
     fetchFn: reportService.getApprovalHistory,
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Action Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'moduleId', source: 'modules', label: 'Module' },
+      { type: 'master', key: 'approverUserId', source: 'users', label: 'Approver' },
+      {
+        type: 'select',
+        key: 'status',
+        label: 'Decision',
+        options: [
+          { value: '', label: 'All Decisions' },
+          { value: 3, label: 'Approved' },
+          { value: 4, label: 'Rejected' },
+        ],
+      },
+      { type: 'boolean', key: 'isAutoApproved', label: 'Auto Approved Only' },
       { type: 'search', key: 'Search', placeholder: 'Search doc no, approver...' },
     ],
     columns: [
+      { key: 'reference', label: 'Reference No', format: 'text' },
       { key: 'moduleName', label: 'Module', format: 'badge' },
-      { key: 'reference', label: 'Document No', format: 'text' },
-      { key: 'approvalType', label: 'Approval Type', format: 'text' },
-      { key: 'actionedByName', label: 'Approver', format: 'text' },
+      { key: 'approvalType', label: 'Approval Type', format: 'text', defaultVisible: false },
+      { key: 'amount', label: 'Amount', format: 'currency', align: 'right' },
+      { key: 'initiatedByName', label: 'Initiated By', format: 'text' },
+      { key: 'initiatedOn', label: 'Initiated On', format: 'date', width: 120, defaultVisible: false },
+      { key: 'actionedByName', label: 'Actioned By', format: 'text' },
+      { key: 'actionedOnBehalfOfName', label: 'On Behalf Of', format: 'text', defaultVisible: false },
+      { key: 'actionedOn', label: 'Actioned On', format: 'date', width: 120 },
       {
         key: 'status',
         label: 'Decision',
         format: 'badge',
         formatValue: (val) => ApprovalStatusLabel[val] || val,
       },
-      { key: 'actionedOn', label: 'Action Date', format: 'date', width: 120 },
-      { key: 'comments', label: 'Comments / Remarks', format: 'text' },
-      { key: 'hoursTaken', label: 'Hours Taken', format: 'number', align: 'right', width: 140 },
+      {
+        key: 'isAutoApproved',
+        label: 'Auto Approved',
+        format: 'badge',
+        defaultVisible: false,
+        formatValue: (val) => (val ? 'Yes' : 'No'),
+      },
+      { key: 'hoursTaken', label: 'Hours Taken', format: 'number', align: 'right', width: 120 },
+      { key: 'comments', label: 'Comments', format: 'text' },
+      {
+        key: 'isDocumentVerified',
+        label: 'Doc Verified',
+        format: 'badge',
+        formatValue: (val) => (val ? 'Yes' : 'No'),
+      },
+      { key: 'documentVerifiedByName', label: 'Verified By', format: 'text' },
     ],
     exportColumns: [
       { key: 'moduleName', label: 'Module' },
@@ -865,37 +1240,27 @@ export const REPORT_CONFIGS = {
     subtitle: 'Complete customer database with regions, GST compliance, and primary contacts.',
     fetchFn: reportService.getClientDirectory,
     filters: [
+      { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
       { type: 'search', key: 'Search', placeholder: 'Search client code, company...' },
-      { type: 'boolean', key: 'MissingGst', label: 'Missing GST' },
+      { type: 'boolean', key: 'missingGst', label: 'Missing GST' },
       { type: 'boolean', key: 'IsActive', label: 'Active Only' },
     ],
     columns: [
-      { key: 'clientCode', label: 'Client Code', format: 'text' },
-      { key: 'clientName', label: 'Company / Client', format: 'text' },
-      { key: 'state', label: 'State', format: 'text' },
-      { key: 'gstNo', label: 'GST No', format: 'text' },
-      { key: 'primaryContactName', label: 'Primary Contact', format: 'text' },
-      { key: 'primaryContactEmail', label: 'Email', format: 'text' },
-      { key: 'primaryContactPhone', label: 'Phone', format: 'text' },
+      { key: 'clientCode', label: 'Client Code', format: 'text', width: 120 },
+      { key: 'clientName', label: 'Company / Client', format: 'text', width: 210 },
+      { key: 'city', label: 'City', format: 'text', width: 120 },
+      { key: 'state', label: 'State', format: 'text', width: 120 },
+      { key: 'gstNo', label: 'GST No', format: 'text', width: 150 },
+      { key: 'primaryContactName', label: 'Primary Contact', format: 'text', width: 150 },
+      { key: 'primaryContactEmail', label: 'Email', format: 'text', width: 180 },
+      { key: 'primaryContactPhone', label: 'Phone', format: 'text', width: 130 },
       {
-        key: 'isActive',
-        label: 'Status',
-        format: 'badge',
-        formatValue: (val) => (val ? 'Active' : 'Inactive'),
+        key: 'paymentTerms',
+        label: 'Payment Terms',
+        format: 'text',
+        width: 160,
+        formatValue: (v) => (Array.isArray(v) ? v.join(', ') : v),
       },
-    ],
-    exportColumns: [
-      { key: 'clientCode', label: 'Client Code' },
-      { key: 'clientName', label: 'Company / Client' },
-      { key: 'address', label: 'Billing Address' },
-      { key: 'city', label: 'City' },
-      { key: 'state', label: 'State / Region' },
-      { key: 'pincode', label: 'PIN Code' },
-      { key: 'panNo', label: 'PAN No' },
-      { key: 'gstNo', label: 'GST No' },
-      { key: 'primaryContactName', label: 'Primary Contact' },
-      { key: 'primaryContactEmail', label: 'Email' },
-      { key: 'primaryContactPhone', label: 'Phone' },
       {
         key: 'isActive',
         label: 'Status',
@@ -906,24 +1271,42 @@ export const REPORT_CONFIGS = {
   },
 
   'vendor-compliance': {
-    title: 'Vendor KYC & Compliance',
-    subtitle: 'Vendor qualification status, PAN/GST compliance, and bank account verification.',
+    title: 'Vendor Details',
+    subtitle: 'Vendor qualification status, PAN/GST/MSME compliance, and bank account verification.',
     fetchFn: reportService.getVendorCompliance,
     filters: [
       { type: 'search', key: 'Search', placeholder: 'Search vendor code, name...' },
+      {
+        type: 'select',
+        key: 'approvalStatus',
+        label: 'Approval Status',
+        options: [
+          { value: '', label: 'All Statuses' },
+          { value: 1, label: 'Draft' },
+          { value: 2, label: 'Pending' },
+          { value: 3, label: 'Approved' },
+          { value: 4, label: 'Rejected' },
+        ],
+      },
       { type: 'boolean', key: 'BankVerified', label: 'Bank Verified' },
+      { type: 'boolean', key: 'IsActive', label: 'Active Only' },
     ],
     columns: [
       { key: 'vendorCode', label: 'Vendor Code', format: 'text' },
       { key: 'vendorName', label: 'Vendor Name', format: 'text' },
-      { key: 'panNo', label: 'PAN', format: 'text' },
-      { key: 'gstNo', label: 'GST', format: 'text' },
+      { key: 'vendorCategory', label: 'Category', format: 'text' },
+      { key: 'contactPersonName', label: 'Contact Person', format: 'text' },
+      { key: 'phoneNo', label: 'Phone', format: 'text' },
+      { key: 'email', label: 'Email', format: 'text' },
       {
-        key: 'bankVerified',
-        label: 'Bank Status',
-        format: 'badge',
-        formatValue: (val) => (val ? 'Verified' : 'Unverified'),
+        key: 'city',
+        label: 'City / State',
+        format: 'text',
+        formatValue: (val, row) => [val, row?.state].filter(Boolean).join(', ') || '—',
       },
+      { key: 'gstNo', label: 'GST No', format: 'text' },
+      { key: 'panNo', label: 'PAN No', format: 'text' },
+      { key: 'msmeType', label: 'MSME Type', format: 'text' },
       {
         key: 'latestApprovalStatus',
         label: 'Approval Status',
@@ -931,10 +1314,32 @@ export const REPORT_CONFIGS = {
         formatValue: (val) => ApprovalStatusLabel[val] || val,
       },
       {
+        key: 'activeBankAccounts',
+        label: 'Bank Accounts',
+        format: 'text',
+        formatValue: (val, row) =>
+          val !== undefined && val !== null
+            ? `${val} (${row?.bankAccountsWithProof ?? 0} w/ proof)`
+            : '—',
+      },
+      {
+        key: 'bankVerified',
+        label: 'Bank Verified',
+        format: 'badge',
+        formatValue: (val) => (val ? 'Yes' : 'No'),
+      },
+      {
+        key: 'kycComplete',
+        label: 'KYC Complete',
+        format: 'badge',
+        formatValue: (val) => (val ? 'Yes' : 'No'),
+      },
+      { key: 'lastUpdatedOn', label: 'Last Updated On', format: 'date' },
+      {
         key: 'isActive',
         label: 'Active',
         format: 'badge',
-        formatValue: (val) => (val ? 'Active' : 'Inactive'),
+        formatValue: (val) => (val ? 'Yes' : 'No'),
       },
     ],
     exportColumns: [
@@ -972,16 +1377,21 @@ export const REPORT_CONFIGS = {
     subtitle: 'Master product listings, materials, technical standards, accuracy grades, and specs.',
     fetchFn: reportService.getProductCatalogue,
     filters: [
+      { type: 'master', key: 'categoryId', source: 'productCategories', label: 'Category' },
+      { type: 'master', key: 'materialId', source: 'materials', label: 'Material' },
+      { type: 'master', key: 'standardId', source: 'standards', label: 'Standard' },
       { type: 'search', key: 'Search', placeholder: 'Search product code, name...' },
       { type: 'boolean', key: 'IsActive', label: 'Active Only' },
     ],
     columns: [
-      { key: 'productCode', label: 'Product Code', format: 'text' },
-      { key: 'productName', label: 'Product Name', format: 'text' },
-      { key: 'category', label: 'Category', format: 'text' },
-      { key: 'primaryStandard', label: 'Standard', format: 'text' },
-      { key: 'material', label: 'Material', format: 'text' },
-      { key: 'finishType', label: 'Finish', format: 'text' },
+      { key: 'productCode', label: 'Product Code', format: 'text', width: 135 },
+      { key: 'productName', label: 'Product Name', format: 'text', width: 220 },
+      { key: 'category', label: 'Category', format: 'text', width: 140 },
+      { key: 'primaryStandard', label: 'Standard', format: 'text', width: 130 },
+      { key: 'material', label: 'Material', format: 'text', width: 130 },
+      { key: 'finishType', label: 'Finish', format: 'text', width: 120 },
+      { key: 'uom', label: 'UoM', format: 'text', width: 85 },
+      { key: 'variantCount', label: 'Variant Count', format: 'number', align: 'right', width: 120 },
       {
         key: 'isActive',
         label: 'Status',
@@ -996,6 +1406,8 @@ export const REPORT_CONFIGS = {
       { key: 'primaryStandard', label: 'Standard' },
       { key: 'material', label: 'Material' },
       { key: 'finishType', label: 'Finish' },
+      { key: 'uom', label: 'UoM' },
+      { key: 'variantCount', label: 'Variant Count', format: 'number' },
       { key: 'accuracyGrade', label: 'Accuracy Grade' },
       { key: 'hsnCode', label: 'HSN Code' },
       { key: 'description', label: 'Description' },
@@ -1005,6 +1417,257 @@ export const REPORT_CONFIGS = {
         format: 'badge',
         formatValue: (val) => (val ? 'Active' : 'Inactive'),
       },
+    ],
+  },
+
+  // ── New Reports (Reports.md §3.15–3.19) ───────────────────────────────────
+  'quotation-expiry': {
+    title: 'Quotation Expiry Alert',
+    subtitle: 'Open quotations whose validity ends within the next N days, sorted soonest first.',
+    fetchFn: fetchQuotationExpiry,
+    filters: [
+      {
+        type: 'segmented',
+        key: 'expiringInDays',
+        label: 'Expiring Within',
+        defaultValue: '30',
+        options: [
+          { value: '7', label: '7 Days' },
+          { value: '15', label: '15 Days' },
+          { value: '30', label: '30 Days' },
+        ],
+      },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
+      { type: 'search', key: 'Search', placeholder: 'Search quote no, client...' },
+    ],
+    columns: [
+      { key: 'quotationNo', label: 'Quotation No', format: 'text' },
+      { key: 'revisionNo', label: 'Rev', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'quotationDate', label: 'Quote Date', format: 'date', defaultVisible: false },
+      { key: 'inquiryNo', label: 'Inquiry No', format: 'text' },
+      { key: 'clientName', label: 'Client Name', format: 'text' },
+      { key: 'contactPersonName', label: 'Contact Person', format: 'text', defaultVisible: false },
+      { key: 'totalAmount', label: 'Total Amount', format: 'currency', align: 'right' },
+      { key: 'currencyCode', label: 'Currency', format: 'text', defaultVisible: false },
+      { key: 'validUntil', label: 'Valid Until', format: 'date' },
+      {
+        key: 'daysToExpiry',
+        label: 'Days to Expiry',
+        format: 'badge',
+        badgeVariant: (val) => {
+          const n = Number(val);
+          if (!Number.isFinite(n)) return 'neutral';
+          if (n <= 3) return 'rejected';
+          if (n <= 7) return 'pending';
+          return 'active';
+        },
+      },
+      { key: 'status', label: 'Status', format: 'badge' },
+      { key: 'negotiationCount', label: 'Negotiations', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'emailsSent', label: 'Emails Sent', format: 'number', align: 'right' },
+      { key: 'lastEmailSentOn', label: 'Last Email On', format: 'date', defaultVisible: false },
+      { key: 'assignedToName', label: 'Assigned To', format: 'text' },
+    ],
+  },
+
+  'monthly-mis': {
+    title: 'Monthly Sales MIS',
+    subtitle: 'Month-by-month inquiries, quotations, orders, revenue, conversion %, and MoM growth.',
+    fetchFn: fetchMonthlyMis,
+    chart: {
+      type: 'line',
+      title: 'Quoted Value vs Order Value',
+      xKey: 'periodLabel',
+      valueFormat: 'currency',
+      series: [
+        { key: 'quotedValue', label: 'Quoted Value', color: '#2563eb' },
+        { key: 'orderTotalAmount', label: 'Order Value', color: '#16a34a' },
+      ],
+    },
+    filters: [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'assignedToUserId', source: 'users', label: 'Salesperson' },
+    ],
+    columns: [
+      { key: 'periodLabel', label: 'Month', format: 'text' },
+      { key: 'inquiriesReceived', label: 'Inquiries', format: 'number', align: 'right' },
+      { key: 'quotationsIssued', label: 'Quotes Issued', format: 'number', align: 'right' },
+      { key: 'quotedValue', label: 'Quoted Value (₹)', format: 'currency', align: 'right' },
+      { key: 'ordersBooked', label: 'Orders Booked', format: 'number', align: 'right' },
+      { key: 'orderSubTotal', label: 'Order Sub Total', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'orderTaxAmount', label: 'Tax Amount', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'orderTotalAmount', label: 'Total Order Value', format: 'currency', align: 'right' },
+      { key: 'averageOrderValue', label: 'Avg Order Value', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'conversionPercent', label: 'Conversion %', format: 'percent', align: 'right' },
+      { key: 'lostDeals', label: 'Lost Deals', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'lostValue', label: 'Lost Value', format: 'currency', align: 'right', defaultVisible: false },
+      { key: 'cancelledOrders', label: 'Cancelled Orders', format: 'number', align: 'right', defaultVisible: false },
+      {
+        key: 'growthPercent',
+        label: 'MoM Growth %',
+        format: 'badge',
+        formatValue: (val) => {
+          if (val === null || val === undefined || val === '') return '—';
+          const n = Number(val);
+          if (!Number.isFinite(n)) return String(val);
+          return `${n >= 0 ? '▲' : '▼'} ${n}%`;
+        },
+        badgeVariant: (val) => {
+          const n = Number(val);
+          if (!Number.isFinite(n)) return 'neutral';
+          return n >= 0 ? 'active' : 'rejected';
+        },
+      },
+    ],
+  },
+
+  'dormant-clients': {
+    title: 'Dormant Clients',
+    subtitle: 'Clients with no orders for the selected inactivity window, sorted longest inactive first.',
+    fetchFn: fetchDormantClients,
+    filters: [
+      {
+        type: 'segmented',
+        key: 'inactiveForMonths',
+        label: 'Inactive For',
+        defaultValue: '6',
+        options: [
+          { value: '3', label: '3+ Months' },
+          { value: '6', label: '6+ Months' },
+          { value: '12', label: '12+ Months' },
+        ],
+      },
+      { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
+      { type: 'master', key: 'accountOwnerUserId', source: 'users', label: 'Account Owner' },
+      { type: 'search', key: 'Search', placeholder: 'Search client code, name...' },
+    ],
+    columns: [
+      { key: 'clientName', label: 'Client Name', format: 'text' },
+      { key: 'clientCode', label: 'Client Code', format: 'text' },
+      { key: 'gstNo', label: 'GST No', format: 'text', defaultVisible: false },
+      { key: 'primaryContactName', label: 'Primary Contact', format: 'text', defaultVisible: false },
+      { key: 'primaryContactPhone', label: 'Phone', format: 'phone' },
+      { key: 'primaryContactEmail', label: 'Email', format: 'email' },
+      {
+        key: 'city',
+        label: 'City / State',
+        format: 'text',
+        defaultVisible: false,
+        formatValue: (val, row) => [val, row?.state].filter(Boolean).join(', ') || '—',
+      },
+      { key: 'lastInquiryDate', label: 'Last Inquiry', format: 'date', defaultVisible: false },
+      { key: 'lastOrderDate', label: 'Last Order', format: 'date' },
+      { key: 'monthsInactive', label: 'Months Inactive', format: 'number', align: 'right' },
+      { key: 'lifetimeInquiries', label: 'Inquiries', format: 'number', align: 'right' },
+      { key: 'lifetimeOrders', label: 'Orders', format: 'number', align: 'right' },
+      { key: 'lifetimeRevenue', label: 'Lifetime Revenue', format: 'currency', align: 'right' },
+      { key: 'winPercent', label: 'Win %', format: 'percent', align: 'right', defaultVisible: false },
+      { key: 'accountOwnerName', label: 'Account Owner', format: 'text' },
+    ],
+  },
+
+  'sales-activity': {
+    title: 'Sales Activity & Meeting Log',
+    subtitle: 'Chronological log of inquiry activities, quotation negotiations, deal negotiations, and meetings.',
+    fetchFn: reportService.getSalesActivity,
+    summaryFilter: {
+      key: 'source',
+      resolveValue: (item) => {
+        const lbl = String(item?.label || '').toLowerCase();
+        if (lbl.includes('inquiry')) return 'InquiryActivity';
+        if (lbl.includes('quotation') && lbl.includes('negotiation')) return 'QuotationNegotiation';
+        if (lbl.includes('quotation')) return 'QuotationActivity';
+        if (lbl.includes('deal')) return 'DealNegotiation';
+        if (lbl.includes('meeting')) return 'Meeting';
+        return null;
+      },
+    },
+    filters: [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Activity Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      { type: 'master', key: 'userId', source: 'users', label: 'User' },
+      { type: 'master', key: 'clientId', source: 'clients', label: 'Client' },
+      {
+        type: 'select',
+        key: 'source',
+        label: 'Source',
+        options: [
+          { value: '', label: 'All Sources' },
+          { value: 'InquiryActivity', label: 'Inquiry Activity' },
+          { value: 'QuotationActivity', label: 'Quotation Activity' },
+          { value: 'Meeting', label: 'Meeting' },
+          { value: 'DealNegotiation', label: 'Deal Negotiation' },
+          { value: 'QuotationNegotiation', label: 'Quotation Negotiation' },
+        ],
+      },
+    ],
+    columns: [
+      { key: 'activityOn', label: 'Activity Date & Time', format: 'datetime' },
+      { key: 'source', label: 'Source', format: 'badge' },
+      { key: 'activityType', label: 'Activity Type', format: 'text', defaultVisible: false },
+      { key: 'mode', label: 'Mode', format: 'text', defaultVisible: false },
+      { key: 'userName', label: 'Salesperson', format: 'text' },
+      { key: 'clientName', label: 'Client Name', format: 'text' },
+      { key: 'contactPersonName', label: 'Contact Person', format: 'text', defaultVisible: false },
+      { key: 'documentType', label: 'Doc Type', format: 'badge' },
+      { key: 'documentNo', label: 'Document No', format: 'text' },
+      { key: 'subject', label: 'Subject', format: 'text' },
+      { key: 'status', label: 'Status', format: 'badge' },
+      { key: 'durationMinutes', label: 'Duration (mins)', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'location', label: 'Location', format: 'text', defaultVisible: false },
+      { key: 'comments', label: 'Outcome / Comments', format: 'text' },
+    ],
+  },
+
+  'sales-cycle': {
+    title: 'Sales Cycle Duration',
+    subtitle: 'Stage-by-stage days from Inquiry to Deal, Quotation, and Confirmed Order.',
+    fetchFn: reportService.getSalesCycle,
+    chart: {
+      type: 'stackedBar',
+      title: 'Sales Cycle Stage Breakdown (Days)',
+      xKey: 'groupName',
+      valueFormat: 'number',
+      series: [
+        { key: 'averageInquiryToDealDays', label: 'Inq → Deal', color: '#2563eb' },
+        { key: 'averageDealToQuotationDays', label: 'Deal → Quote', color: '#d97706' },
+        { key: 'averageQuotationToOrderDays', label: 'Quote → Order', color: '#16a34a' },
+      ],
+    },
+    filters: [
+      { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Order Date Range' },
+      { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
+      { type: 'month', key: 'Month', label: 'Month' },
+      {
+        type: 'segmented',
+        key: 'groupBy',
+        label: 'Group By',
+        defaultValue: 'Salesperson',
+        options: [
+          { value: 'Salesperson', label: 'Salesperson' },
+          { value: 'LeadSource', label: 'Lead Source' },
+          { value: 'Region', label: 'Region' },
+          { value: 'Category', label: 'Category' },
+        ],
+      },
+    ],
+    columns: [
+      { key: 'groupName', label: 'Group', format: 'text' },
+      { key: 'ordersWon', label: 'Orders Won', format: 'number', align: 'right' },
+      { key: 'orderValue', label: 'Order Value (₹)', format: 'currency', align: 'right' },
+      { key: 'averageInquiryToDealDays', label: 'Inq → Deal (Days)', format: 'number', align: 'right' },
+      { key: 'averageDealToQuotationDays', label: 'Deal → Quote (Days)', format: 'number', align: 'right' },
+      { key: 'averageQuotationToOrderDays', label: 'Quote → Order (Days)', format: 'number', align: 'right' },
+      { key: 'averageTotalCycleDays', label: 'Avg Total Cycle', format: 'number', align: 'right' },
+      { key: 'fastestCycleDays', label: 'Fastest (Days)', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'slowestCycleDays', label: 'Slowest (Days)', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'averageNegotiationRounds', label: 'Avg Negotiations', format: 'number', align: 'right' },
+      { key: 'averageRevisionsPerQuote', label: 'Avg Quote Revisions', format: 'number', align: 'right', defaultVisible: false },
+      { key: 'winPercent', label: 'Win %', format: 'percent', align: 'right' },
     ],
   },
 };

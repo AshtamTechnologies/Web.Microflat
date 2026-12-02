@@ -4,7 +4,7 @@
  * Dynamically renders filter bars, summary KPI cards, data tables, charts, and CSV/Excel export.
  */
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -19,10 +19,17 @@ import {
   ReportSummaryCards,
   ReportTable,
   ReportExportButton,
+  ReportChartSection,
 } from '../../components/reports';
 import { REPORT_CONFIGS } from './reportConfigs';
-import { MERGED_REPORT_CONFIGS } from './mergedReportConfigs';
-import { SHOW_REPORT_DEBUG_BADGES, getReportDebugMeta } from './reportDebugMeta';
+import { SHOW_REPORT_CHARTS } from './reportFlags';
+import { useReportUrlState } from './useReportUrlState';
+import {
+  SHOW_REPORT_DEBUG_BADGES,
+  SHOW_FRONTEND_CALC_FIELDS,
+  getReportDebugMeta,
+  isFrontendOnlyField,
+} from './reportDebugMeta';
 
 /**
  * Derives column definitions automatically from row data if config is not available.
@@ -57,7 +64,7 @@ export default function ReportViewPage() {
   const navigate = useNavigate();
 
   const slug = pathname.split('/').filter(Boolean).pop() || '';
-  const config = MERGED_REPORT_CONFIGS[slug] || REPORT_CONFIGS[slug];
+  const config = REPORT_CONFIGS[slug];
 
   const reportTitle =
     config?.title ||
@@ -66,14 +73,37 @@ export default function ReportViewPage() {
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
       .join(' ');
 
-  const [filterValues, setFilterValues] = useState({});
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize] = useState(20);
-  const [rawResponse, setRawResponse] = useState(null);
+  const defaultFilters = useMemo(() => {
+    const defaults = { ...(config?.defaultFilters || {}) };
+    (config?.filters || []).forEach((f) => {
+      if (f.type === 'segmented' && f.defaultValue !== undefined && defaults[f.key] === undefined) {
+        defaults[f.key] = String(f.defaultValue);
+      }
+    });
+    return defaults;
+  }, [config]);
+
+  const {
+    filterValues,
+    pageNumber,
+    pageSize,
+    sortConfig,
+    setFilter,
+    setFilters,
+    clearFilterKeys,
+    resetAllFilters,
+    setPage,
+    setSize,
+    setSort,
+  } = useReportUrlState(defaultFilters, 20);
+
+  const [reportState, setReportState] = useState({ slug: '', data: null });
+  const rawResponse = reportState.slug === slug ? reportState.data : null;
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  const requestIdRef = useRef(0);
 
-  // Fetch report data from the backend API
+  // Fetch report data from the backend API (ignoring stale out-of-order responses)
   const loadReport = useCallback(
     async (appliedFilters = {}, page = 1) => {
       if (!config?.fetchFn) {
@@ -81,6 +111,7 @@ export default function ReportViewPage() {
         return;
       }
 
+      const reqId = ++requestIdRef.current;
       setIsLoading(true);
       setError(null);
 
@@ -99,17 +130,22 @@ export default function ReportViewPage() {
         });
 
         const res = await config.fetchFn(queryParams);
-        setRawResponse(res);
+        if (requestIdRef.current !== reqId) return;
+        setReportState({ slug, data: res });
       } catch (err) {
+        if (requestIdRef.current !== reqId) return;
         console.error(`Error loading report ${slug}:`, err);
         setError(err);
       } finally {
-        setIsLoading(false);
+        if (requestIdRef.current === reqId) {
+          setIsLoading(false);
+        }
       }
     },
     [config, pageSize, slug]
   );
 
+  // Live filtering: automatically triggers whenever filterValues, pageNumber, or pageSize change (debounced)
   // Sync initial filters from URL query params on report route / search change
   useEffect(() => {
     const params = new URLSearchParams(search);
@@ -130,24 +166,11 @@ export default function ReportViewPage() {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [config, filterValues, pageNumber, loadReport]);
+  }, [config, filterValues, pageNumber, pageSize, loadReport]);
 
-  const handleFilterChange = (key, value) => {
-    setPageNumber(1);
-    setFilterValues((prev) => ({
-      ...prev,
-      [key]: value,
-    }));
-  };
-
-  const handleResetFilters = () => {
-    setPageNumber(1);
-    setFilterValues({});
-  };
-
-  const handlePageChange = (newPage) => {
-    setPageNumber(newPage);
-  };
+  const handleFilterChange = setFilter;
+  const handleResetFilters = resetAllFilters;
+  const handlePageChange = setPage;
 
   // Safely extract paginated tableData, totalCount, and KPI summaries
   const { tableData, totalCount, summaryData } = useMemo(() => {
@@ -162,6 +185,17 @@ export default function ReportViewPage() {
       items = config?.clientSidePagination
         ? rawResponse.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)
         : rawResponse;
+    } else if (Array.isArray(rawResponse.stages)) {
+      items = rawResponse.stages;
+      total = rawResponse.stages.length;
+      if (Array.isArray(rawResponse.summary)) summary = rawResponse.summary;
+    } else if (Array.isArray(rawResponse.months) && !rawResponse.items) {
+      items = rawResponse.months;
+      total = rawResponse.months.length;
+      if (Array.isArray(rawResponse.summary)) summary = rawResponse.summary;
+    } else if (Array.isArray(rawResponse.data)) {
+      items = rawResponse.data;
+      total = rawResponse.totalCount ?? rawResponse.data.length;
     } else if (rawResponse.items) {
       if (Array.isArray(rawResponse.items)) {
         items = rawResponse.items;
@@ -183,16 +217,24 @@ export default function ReportViewPage() {
 
   // Determine active columns (from config or derived)
   const columns = useMemo(() => {
-    if (config?.columns && config.columns.length > 0) return config.columns;
-    return deriveColumnsFromData(tableData);
-  }, [config, tableData]);
+    const baseCols =
+      config?.columns && config.columns.length > 0
+        ? config.columns
+        : deriveColumnsFromData(tableData);
+    return SHOW_FRONTEND_CALC_FIELDS
+      ? baseCols
+      : baseCols.filter((col) => !isFrontendOnlyField(slug, col.key));
+  }, [config, tableData, slug]);
 
   // Columns to export to Excel (includes all fields even if some are hidden from the table view)
   const exportColumns = useMemo(() => {
-    return config?.exportColumns || columns;
-  }, [config, columns]);
+    const baseExport = config?.exportColumns || columns;
+    return SHOW_FRONTEND_CALC_FIELDS
+      ? baseExport
+      : baseExport.filter((col) => !isFrontendOnlyField(slug, col.key));
+  }, [config, columns, slug]);
 
-  // Fetch full dataset for export (all pages)
+  // Fetch full dataset for export (all pages, max 100 per request)
   const handleExportAll = useCallback(async () => {
     if (!config?.fetchFn) return tableData;
 
@@ -201,23 +243,44 @@ export default function ReportViewPage() {
       return tableData;
     }
 
-    const queryParams = {
-      ...filterValues,
-      PageNumber: 1,
-      PageSize: Math.max(totalCount || 500, 100),
-    };
-
-    Object.keys(queryParams).forEach((k) => {
-      if (queryParams[k] === '' || queryParams[k] === null || queryParams[k] === undefined) {
-        delete queryParams[k];
+    const baseParams = { ...filterValues };
+    Object.keys(baseParams).forEach((k) => {
+      if (baseParams[k] === '' || baseParams[k] === null || baseParams[k] === undefined) {
+        delete baseParams[k];
       }
     });
 
-    const res = await config.fetchFn(queryParams);
-    if (Array.isArray(res)) return res;
-    if (Array.isArray(res?.items)) return res.items;
-    if (Array.isArray(res?.items?.items)) return res.items.items;
-    return tableData;
+    const extractItems = (res) => {
+      if (Array.isArray(res)) return res;
+      if (Array.isArray(res?.stages)) return res.stages;
+      if (Array.isArray(res?.months) && !res?.items) return res.months;
+      if (Array.isArray(res?.data)) return res.data;
+      if (Array.isArray(res?.items)) return res.items;
+      if (Array.isArray(res?.items?.items)) return res.items.items;
+      return [];
+    };
+
+    const exportPageSize = 100;
+    const allRows = [];
+    let currentPage = 1;
+    const maxPages = 1000;
+
+    while (currentPage <= maxPages) {
+      const res = await config.fetchFn({
+        ...baseParams,
+        PageNumber: currentPage,
+        PageSize: exportPageSize,
+      });
+      const pageRows = extractItems(res);
+      if (pageRows.length === 0) break;
+      allRows.push(...pageRows);
+      if (pageRows.length < exportPageSize || (totalCount > 0 && allRows.length >= totalCount)) {
+        break;
+      }
+      currentPage += 1;
+    }
+
+    return allRows.length > 0 ? allRows : tableData;
   }, [config, filterValues, tableData, totalCount]);
 
   return (
@@ -265,6 +328,8 @@ export default function ReportViewPage() {
           data={tableData}
           columns={exportColumns}
           filename={`${slug}-report`}
+          reportSlug={slug}
+          includeExtraFields={false}
           disabled={isLoading || tableData.length === 0}
           onExportAll={handleExportAll}
         />
@@ -276,6 +341,8 @@ export default function ReportViewPage() {
           filters={config.filters}
           values={filterValues}
           onChange={handleFilterChange}
+          onMultiChange={setFilters}
+          onClearKeys={clearFilterKeys}
           onReset={handleResetFilters}
           isLoading={isLoading}
         />
@@ -283,7 +350,18 @@ export default function ReportViewPage() {
 
       {/* KPI Metric Summary Cards */}
       {!config?.hideSummaryCards && summaryData && summaryData.length > 0 && (
-        <ReportSummaryCards summary={summaryData} isLoading={isLoading} />
+        <ReportSummaryCards
+          summary={summaryData}
+          isLoading={isLoading}
+          summaryFilter={config?.summaryFilter}
+          activeFilters={filterValues}
+          onCardFilterToggle={handleFilterChange}
+        />
+      )}
+
+      {/* Charts (only rendered when SHOW_REPORT_CHARTS is true and config defines chart) */}
+      {SHOW_REPORT_CHARTS && config?.chart && rawResponse && !isLoading && (
+        <ReportChartSection chart={config.chart} data={rawResponse} />
       )}
 
       {/* Error State with Retry Button */}
@@ -295,7 +373,7 @@ export default function ReportViewPage() {
             </div>
             <h3 className="text-base font-bold text-heading">Failed to Load Report Data</h3>
             <p className="text-xs text-text-muted mt-2">
-              {error?.message || 'Unable to retrieve report records from the server.'}
+              {error?.detail || error?.message || 'Unable to retrieve report records from the server.'}
             </p>
             <div className="mt-6">
               <Button
@@ -314,6 +392,7 @@ export default function ReportViewPage() {
       {/* Live Data Table with Sorting and Pagination */}
       {(!error || isLoading) && (
         <ReportTable
+          key={slug}
           columns={columns}
           allColumns={exportColumns}
           data={tableData}
@@ -321,6 +400,11 @@ export default function ReportViewPage() {
           pageNumber={pageNumber}
           pageSize={pageSize}
           onPageChange={handlePageChange}
+          onPageSizeChange={setSize}
+          sortConfig={sortConfig}
+          onSortChange={setSort}
+          summaryTotals={summaryData}
+          getRowRoute={config?.getRowRoute}
           isLoading={isLoading}
           reportTitle={reportTitle}
           reportSlug={slug}

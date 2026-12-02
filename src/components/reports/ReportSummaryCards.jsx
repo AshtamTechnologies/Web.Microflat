@@ -50,6 +50,7 @@ export function resolveCardDisplay(item) {
   if (hasValue) {
     const isCurrency =
       item.format === 'currency' ||
+      (hasCount && item.format !== 'number' && item.format !== 'percent') ||
       /value|revenue|amount|total|sales|cost|orders/i.test(item.label || '');
 
     const formattedVal = isCurrency
@@ -75,7 +76,26 @@ export function resolveCardDisplay(item) {
   };
 }
 
-export default function ReportSummaryCards({ summary = [], isLoading = false, className = '' }) {
+function resolveFilterValue(item, summaryFilter) {
+  if (!summaryFilter || !item) return null;
+  if (typeof summaryFilter.resolveValue === 'function') {
+    return summaryFilter.resolveValue(item);
+  }
+  const raw = summaryFilter.valueFrom === 'value' ? item.value : item.label;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const str = String(raw).trim();
+  if (/^total$/i.test(str) || /^all$/i.test(str)) return null;
+  return str;
+}
+
+export default function ReportSummaryCards({
+  summary = [],
+  isLoading = false,
+  summaryFilter = null,
+  activeFilters = {},
+  onCardFilterToggle = null,
+  className = '',
+}) {
   if (isLoading) {
     const skeletonCount = summary?.length > 0 ? summary.length : 4;
     return (
@@ -91,18 +111,25 @@ export default function ReportSummaryCards({ summary = [], isLoading = false, cl
     return null;
   }
 
+  const filterKey = summaryFilter?.key;
+  const currentFilterVal = filterKey ? activeFilters?.[filterKey] : undefined;
+
   return (
     <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-flow-col lg:auto-cols-fr gap-3 ${className}`}>
       {summary.map((item, idx) => {
         const Icon = item.icon;
         const display = resolveCardDisplay(item);
+        const targetVal = summaryFilter ? resolveFilterValue(item, summaryFilter) : null;
+        const isClickable = Boolean(filterKey && targetVal && onCardFilterToggle);
+        const isActive =
+          isClickable &&
+          currentFilterVal !== undefined &&
+          currentFilterVal !== null &&
+          currentFilterVal !== '' &&
+          String(currentFilterVal).toLowerCase() === String(targetVal).toLowerCase();
 
-        return (
-          <Card
-            key={idx}
-            padding="sm"
-            className="flex items-center gap-3 border border-border bg-card shadow-2xs hover:border-border/80 transition-colors"
-          >
+        const cardBody = (
+          <>
             {Icon && (
               <div
                 className={`p-2.5 rounded-lg border shrink-0 ${
@@ -112,8 +139,15 @@ export default function ReportSummaryCards({ summary = [], isLoading = false, cl
                 <Icon size={18} />
               </div>
             )}
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-text-muted truncate font-medium">{item.label}</p>
+            <div className="min-w-0 flex-1 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-text-muted truncate font-medium">{item.label}</p>
+                {isActive && (
+                  <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    Filtered
+                  </span>
+                )}
+              </div>
               <div className="flex items-baseline gap-2 mt-0.5">
                 <p className="text-lg font-bold text-heading tracking-tight">
                   {display.main}
@@ -125,6 +159,33 @@ export default function ReportSummaryCards({ summary = [], isLoading = false, cl
                 )}
               </div>
             </div>
+          </>
+        );
+
+        if (isClickable) {
+          return (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => onCardFilterToggle(filterKey, isActive ? '' : targetVal)}
+              className={`flex items-center gap-3 rounded-xl border p-3 shadow-2xs transition-all cursor-pointer text-left ${
+                isActive
+                  ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+                  : 'border-border bg-card hover:border-primary/40 hover:bg-surface/40'
+              }`}
+            >
+              {cardBody}
+            </button>
+          );
+        }
+
+        return (
+          <Card
+            key={idx}
+            padding="sm"
+            className="flex items-center gap-3 border border-border bg-card shadow-2xs hover:border-border/80 transition-colors"
+          >
+            {cardBody}
           </Card>
         );
       })}

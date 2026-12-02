@@ -17,6 +17,10 @@ export const REPORT_ENDPOINTS = {
   LOST_BUSINESS:         `${BASE}/lost-business`,
   LEAD_SOURCE:           `${BASE}/lead-source-performance`,
   DEAL_PIPELINE:         `${BASE}/deal-pipeline`,
+  MONTHLY_MIS:           `${BASE}/monthly-mis`,
+  DORMANT_CLIENTS:       `${BASE}/dormant-clients`,
+  SALES_ACTIVITY:        `${BASE}/sales-activity`,
+  SALES_CYCLE:           `${BASE}/sales-cycle`,
 
   // Quotations & Orders
   QUOTATION_REGISTER:    `${BASE}/quotation-register`,

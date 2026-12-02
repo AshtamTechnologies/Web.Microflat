@@ -32,6 +32,10 @@ export const getSalesFunnel = (params) => fetchReport(REPORT_ENDPOINTS.SALES_FUN
 export const getLostBusiness = (params) => fetchReport(REPORT_ENDPOINTS.LOST_BUSINESS, params);
 export const getLeadSourcePerformance = (params) => fetchReport(REPORT_ENDPOINTS.LEAD_SOURCE, params);
 export const getDealPipeline = (params) => fetchReport(REPORT_ENDPOINTS.DEAL_PIPELINE, params);
+export const getMonthlyMis = (params) => fetchReport(REPORT_ENDPOINTS.MONTHLY_MIS, params);
+export const getDormantClients = (params) => fetchReport(REPORT_ENDPOINTS.DORMANT_CLIENTS, params);
+export const getSalesActivity = (params) => fetchReport(REPORT_ENDPOINTS.SALES_ACTIVITY, params);
+export const getSalesCycle = (params) => fetchReport(REPORT_ENDPOINTS.SALES_CYCLE, params);
 
 // Quotations & Orders
 export const getQuotationRegister = (params) => fetchReport(REPORT_ENDPOINTS.QUOTATION_REGISTER, params);
@@ -66,6 +70,10 @@ export const reportService = {
   getLostBusiness,
   getLeadSourcePerformance,
   getDealPipeline,
+  getMonthlyMis,
+  getDormantClients,
+  getSalesActivity,
+  getSalesCycle,
   getQuotationRegister,
   getPriceDiscount,
   getOrderBook,

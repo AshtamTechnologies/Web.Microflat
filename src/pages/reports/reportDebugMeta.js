@@ -6,7 +6,8 @@
  * Set SHOW_REPORT_DEBUG_BADGES = false (or remove this file) after testing.
  */
 
-export const SHOW_REPORT_DEBUG_BADGES = true;
+export const SHOW_REPORT_DEBUG_BADGES = false;
+export const SHOW_FRONTEND_CALC_FIELDS = false;
 
 const FRONTEND_CALC_KEYS = new Set([
   'daysSinceInquiry',
@@ -126,6 +127,10 @@ const MERGED_COLUMN_SOURCES = {
     lossReason: 'API: lost-business',
     urgencyLevel: 'Frontend Calc',
   },
+  'sales-funnel': {
+    conversionPercent: 'API: sales-funnel',
+    statusBreakdown: 'Frontend Calc (byStatus)',
+  },
   'sales-funnel-lead-channel': {
     reportType: 'Frontend Tag (Funnel / Channel)',
     dimension: 'API: sales-funnel / lead-source-performance',
@@ -224,6 +229,25 @@ export const REPORT_DEBUG_META = {
   'vendor-compliance': { mode: 'Direct API', hasFrontendCalc: false, sources: ['vendor-compliance'] },
   'product-catalogue': { mode: 'Direct API', hasFrontendCalc: false, sources: ['product-catalogue'] },
 };
+
+export function isFrontendOnlyField(slug, colKey) {
+  if (!colKey) return false;
+
+  // Backend-provided conversionPercent on sales-funnel & lead-source-performance
+  if (
+    colKey === 'conversionPercent' &&
+    (slug === 'sales-funnel' || slug === 'lead-source-performance' || slug === 'sales-funnel-lead-channel')
+  ) {
+    return false;
+  }
+
+  const mergedMap = MERGED_COLUMN_SOURCES[slug];
+  if (mergedMap && mergedMap[colKey]) {
+    return mergedMap[colKey].startsWith('Frontend');
+  }
+
+  return FRONTEND_CALC_KEYS.has(colKey);
+}
 
 export function getReportDebugMeta(slug) {
   return REPORT_DEBUG_META[slug] || null;

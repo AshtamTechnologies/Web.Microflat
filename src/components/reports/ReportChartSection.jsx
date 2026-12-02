@@ -9,6 +9,8 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  LineChart,
+  Line,
   PieChart,
   Pie,
   Cell,
@@ -62,10 +64,136 @@ function ChartCard({ title, children }) {
   );
 }
 
+function extractChartRows(data, dataKey) {
+  if (!data) return [];
+  if (dataKey && Array.isArray(data[dataKey])) return data[dataKey];
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data.stages)) return data.stages;
+  if (Array.isArray(data.months) && !data.items) return data.months;
+  if (Array.isArray(data.items)) return data.items;
+  if (Array.isArray(data.items?.items)) return data.items.items;
+  if (Array.isArray(data.data)) return data.data;
+  return [];
+}
+
 export default function ReportChartSection({ chart, data }) {
   if (!chart || !data) return null;
 
   const valueFormat = chart.valueFormat || 'currency';
+  const rows = extractChartRows(data, chart.dataKey);
+
+  if (chart.type === 'funnel') {
+    if (rows.length === 0) return null;
+    const xKey = chart.xKey || 'stage';
+    const yKey = chart.yKey || 'count';
+    return (
+      <ChartCard title={chart.title || 'Funnel Breakdown'}>
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rows} layout="vertical" margin={{ top: 5, right: 24, left: 20, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+              <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v) => formatAxisTick(v, valueFormat)} />
+              <YAxis type="category" dataKey={xKey} tick={{ fontSize: 11 }} width={120} />
+              <Tooltip formatter={(val) => formatMetricValue(val, valueFormat)} />
+              <Bar dataKey={yKey} fill="#2563eb" radius={[0, 4, 4, 0]}>
+                {rows.map((entry, idx) => (
+                  <Cell key={entry[xKey] || idx} fill={DEFAULT_COLORS[idx % DEFAULT_COLORS.length]} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </ChartCard>
+    );
+  }
+
+  if (chart.type === 'stackedBar') {
+    if (rows.length === 0) return null;
+    const xKey = chart.xKey || 'groupName';
+    const series = chart.series || [];
+    return (
+      <ChartCard title={chart.title || 'Stacked Breakdown'}>
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rows} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
+              <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+              <XAxis dataKey={xKey} tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatAxisTick(v, valueFormat)} />
+              <Tooltip formatter={(val) => formatMetricValue(val, valueFormat)} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              {series.map((s, idx) => (
+                <Bar
+                  key={s.key}
+                  dataKey={s.key}
+                  name={s.label || s.key}
+                  stackId="stack"
+                  fill={s.color || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]}
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </ChartCard>
+    );
+  }
+
+  if (chart.type === 'line') {
+    if (rows.length === 0) return null;
+    const xKey = chart.xKey || 'periodLabel';
+    const series = chart.series || [];
+    return (
+      <ChartCard title={chart.title || 'Trend'}>
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={rows} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
+              <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+              <XAxis dataKey={xKey} tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatAxisTick(v, valueFormat)} />
+              <Tooltip formatter={(val) => formatMetricValue(val, valueFormat)} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              {series.map((s, idx) => (
+                <Line
+                  key={s.key}
+                  type="monotone"
+                  dataKey={s.key}
+                  name={s.label || s.key}
+                  stroke={s.color || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]}
+                  strokeWidth={2}
+                  dot={{ r: 3 }}
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </ChartCard>
+    );
+  }
+
+  if (chart.type === 'bar') {
+    if (rows.length === 0) return null;
+    const xKey = chart.xKey || 'name';
+    const yKey = chart.yKey || 'value';
+    return (
+      <ChartCard title={chart.title || 'Visual Metric Breakdown'}>
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rows} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
+              <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+              <XAxis dataKey={xKey} tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatAxisTick(v, valueFormat)} />
+              <Tooltip formatter={(val) => formatMetricValue(val, valueFormat)} />
+              <Bar
+                dataKey={yKey}
+                name={chart.yLabel || yKey}
+                fill="#2563eb"
+                radius={[4, 4, 0, 0]}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </ChartCard>
+    );
+  }
 
   if (chart.type === 'funnelAndChannel') {
     const funnel = Array.isArray(data.funnel) ? data.funnel : [];

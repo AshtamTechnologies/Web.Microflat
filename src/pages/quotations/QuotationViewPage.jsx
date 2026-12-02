@@ -1179,7 +1179,7 @@ export default function QuotationViewPage() {
                     <Button
                       variant="primary"
                       size="sm"
-                      onClick={() => navigate(`/sales-orders/new?quotationId=${quotation.id}`)}
+                      onClick={() => navigate(`/sales-orders/new?quotationId=${quotation.id}`, { state: { quotation } })}
                       className="bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white"
                     >
                       Generate Sales Order

@@ -282,12 +282,17 @@ export default function QuotationFormPage() {
         .map((q) => String(q.inquiryNo || '').toLowerCase())
     );
 
-    return inquiries.map((inq) => ({
-      value: inq.InquiryNo || inq.id,
-      inquiryObj: inq,
-      label: `${inq.InquiryNo} · ${inq.CustomerName || inq.clientName || 'Client'} (${(inq.products || inq.items || inq.lines || inq.inquiryLines || []).length} items)`,
-      isQuoted: quotedInquiryNos.has(String(inq.InquiryNo || '').toLowerCase()),
-    }));
+    return inquiries.map((inq) => {
+      const itemCount =
+        inq.productCount ??
+        (inq.products || inq.items || inq.lines || inq.inquiryLines || []).length;
+      return {
+        value: inq.InquiryNo || inq.id,
+        inquiryObj: inq,
+        label: `${inq.InquiryNo} · ${inq.CustomerName || inq.clientName || 'Client'} (${itemCount} item${itemCount === 1 ? '' : 's'})`,
+        isQuoted: quotedInquiryNos.has(String(inq.InquiryNo || '').toLowerCase()),
+      };
+    });
   }, [inquiries, quotations, id]);
 
   const inquirySelectOptions = useMemo(() => {
@@ -483,9 +488,17 @@ export default function QuotationFormPage() {
       inqClient?.phone ||
       '';
 
-    // Currency from prefill or lookups
-    const prefillCurrencyId = prefill?.currencyId || lookups?.defaultCurrencyId || (lookups?.currencies?.find((c) => (c.code || c.currencyCode) === 'INR')?.id || 2);
-    const matchedCurrency = lookups?.currencies?.find((c) => c.id === prefillCurrencyId);
+    // Currency: prioritize Deal currency when converting from a Deal, then prefill, then lookups default
+    const dealCurrencyId =
+      location.state?.fromDeal && location.state?.currencyId
+        ? Number(location.state.currencyId)
+        : null;
+    const prefillCurrencyId =
+      dealCurrencyId ||
+      prefill?.currencyId ||
+      lookups?.defaultCurrencyId ||
+      (lookups?.currencies?.find((c) => (c.code || c.currencyCode) === 'INR')?.id || 2);
+    const matchedCurrency = lookups?.currencies?.find((c) => Number(c.id) === Number(prefillCurrencyId));
     const resolvedCurrency = matchedCurrency?.code || matchedCurrency?.currencyCode || 'INR';
 
     // Commercial Terms from prefill
@@ -507,6 +520,13 @@ export default function QuotationFormPage() {
       [];
 
     if (Array.isArray(rawItems) && rawItems.length > 0) {
+      const inqProductsList =
+        inqDetail?.products ||
+        inqDetail?.items ||
+        matchedInq?.products ||
+        matchedInq?.items ||
+        [];
+
       mappedItems = rawItems.map((it, idx) => {
         const catProd =
           mergedCatalogProducts.find((p) => String(p.id) === String(it.productId) || String(p.productId) === String(it.productId)) || null;
@@ -514,6 +534,42 @@ export default function QuotationFormPage() {
         const catVar = catProd?.variants?.find(
           (v) => String(v.id || v.productVariantId) === String(inquiryVariantId)
         );
+        const inqProd =
+          inqProductsList.find(
+            (p) =>
+              (it.inquiryProductId && String(p.id ?? p.prItemId) === String(it.inquiryProductId)) ||
+              (String(p.productId) === String(it.productId) &&
+                String(p.productVariantId ?? p.variantId ?? '') === String(inquiryVariantId ?? ''))
+          ) || null;
+        const firstCandidate = Array.isArray(it.priceCandidates) && it.priceCandidates.length > 0 ? it.priceCandidates[0] : null;
+        const resolvedStd =
+          it.standards ||
+          it.standardCode ||
+          inqProd?.standardCode ||
+          inqProd?.standards ||
+          firstCandidate?.standardCode ||
+          catVar?.standardCode ||
+          catVar?.standardName ||
+          '';
+        const resolvedGrade =
+          it.grade ||
+          it.gradeCode ||
+          inqProd?.gradeCode ||
+          inqProd?.grade ||
+          firstCandidate?.gradeCode ||
+          catVar?.gradeCode ||
+          catVar?.gradeName ||
+          '';
+        const rawOpts =
+          Array.isArray(it.options) && it.options.length > 0
+            ? it.options
+            : Array.isArray(inqProd?.options)
+              ? inqProd.options
+              : [];
+        const normalizedOpts = rawOpts
+          .map((opt) => (typeof opt === 'object' && opt !== null ? opt.optionName || opt.name || opt.label || '' : String(opt)))
+          .filter(Boolean);
+
         const fallbackDesc = catProd ? buildCatalogProductDescription(catProd, catVar) : '';
         return {
           id: it.id || `it-${Date.now()}-${idx}`,
@@ -523,10 +579,10 @@ export default function QuotationFormPage() {
           productName: it.productName || catProd?.productName || it.itemName || 'Product',
           variantId: it.variantId || it.productVariantId || '',
           variantName: it.variantName || catVar?.variantName || 'Standard Size',
-          standards: it.standards || it.standardCode || catVar?.standardCode || catVar?.standardName || '',
-          standardCode: it.standardCode || it.standards || catVar?.standardCode || catVar?.standardName || '',
-          grade: it.grade || it.gradeCode || catVar?.gradeCode || catVar?.gradeName || '',
-          gradeCode: it.gradeCode || it.grade || catVar?.gradeCode || catVar?.gradeName || '',
+          standards: resolvedStd,
+          standardCode: resolvedStd,
+          grade: resolvedGrade,
+          gradeCode: resolvedGrade,
           itemCode: it.itemCode || it.productCode || catVar?.variantCode || '—',
           flatness: it.flatness ?? it.Flatness ?? '',
           technicalDetails: it.technicalDetails || it.specification || '',
@@ -544,7 +600,7 @@ export default function QuotationFormPage() {
           taxPercent: it.taxPercent !== undefined && it.taxPercent !== null && !isNaN(Number(it.taxPercent))
             ? Number(it.taxPercent)
             : 0,
-          options: Array.isArray(it.options) ? it.options : [],
+          options: normalizedOpts,
         };
       });
     }
@@ -1533,7 +1589,7 @@ export default function QuotationFormPage() {
     let resolvedGrade = item.grade || item.gradeCode || item.GradeCode || '';
     if (!resolvedGrade) {
       const desc = item.description || item.technicalDetails || '';
-      const gradeMatch = desc.match(/\b(Grade\s+[0-9A-Za-z]+|Gr-[0-9A-Za-z]+)/i);
+      const gradeMatch = desc.match(/\b(Gr-[0-9A-Za-z]+|Grade\s+(?!Gr\b)[0-9A-Za-z-]+)/i);
       if (gradeMatch) {
         resolvedGrade = gradeMatch[1];
       } else if (resolvedStandard) {
