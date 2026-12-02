@@ -133,6 +133,7 @@ export default function OrdersProjectsTab({
         subtitle="Most recent confirmed orders with the client's PO number"
         actionText="All Sales Orders"
         actionLink="/sales-orders"
+        minHeight="min-h-0"
         isLoading={isLoading}
         isEmpty={!isLoading && latestConfirmedOrders.length === 0}
         emptyTitle="No orders"

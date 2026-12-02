@@ -53,7 +53,7 @@ function deriveColumnsFromData(rows = []) {
 }
 
 export default function ReportViewPage() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
 
   const slug = pathname.split('/').filter(Boolean).pop() || '';
@@ -110,12 +110,17 @@ export default function ReportViewPage() {
     [config, pageSize, slug]
   );
 
-  // Reset state on report route change
+  // Sync initial filters from URL query params on report route / search change
   useEffect(() => {
-    setFilterValues({});
+    const params = new URLSearchParams(search);
+    const initial = {};
+    params.forEach((value, key) => {
+      if (value) initial[key] = value;
+    });
+    setFilterValues(initial);
     setPageNumber(1);
     setRawResponse(null);
-  }, [slug]);
+  }, [slug, search]);
 
   // Live filtering: automatically triggers whenever filterValues or pageNumber change (debounced for smooth typing)
   useEffect(() => {

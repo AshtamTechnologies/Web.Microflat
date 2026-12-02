@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { Select, Button, DatePicker } from '../../../components/ui';
+import { SearchableSelect, Button, DatePicker } from '../../../components/ui';
 import { IconRefresh, IconClock, IconCalendar } from '../../../constants/icons';
 import { financialYearService } from '../../../services';
 import { formatDate } from '../../../utils/dateUtils';
@@ -103,19 +103,21 @@ export default function DashboardFilterBar({
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 flex-1 min-w-[280px]">
           <span className="text-xs font-semibold text-text-muted uppercase tracking-wide">Period:</span>
 
-          <div className="w-52 shrink-0">
-            <Select
+          <div className="w-60 shrink-0">
+            <SearchableSelect
+              id="dashboard-period-filter"
               value={preset}
               onChange={handlePresetChange}
               options={periodOptions}
-              className="w-full text-xs"
+              placeholder="Select period..."
+              searchPlaceholder="Search period..."
               aria-label="Choose the period to show"
             />
           </div>
 
           {isCustom && (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="w-40">
+              <div className="w-48">
                 <DatePicker
                   value={filters.fromDate || ''}
                   onChange={(e) => handleCustomDate('fromDate', e)}
@@ -124,7 +126,7 @@ export default function DashboardFilterBar({
                 />
               </div>
               <span className="text-xs text-text-muted">to</span>
-              <div className="w-40">
+              <div className="w-48">
                 <DatePicker
                   value={filters.toDate || ''}
                   onChange={(e) => handleCustomDate('toDate', e)}
@@ -178,11 +180,6 @@ export default function DashboardFilterBar({
           </Button>
         </div>
       </div>
-
-      <p className="text-[11px] text-text-muted">
-        Cards marked <strong className="font-semibold text-heading">Current status</strong> show today&apos;s
-        numbers and do not change with the period.
-      </p>
     </div>
   );
 }

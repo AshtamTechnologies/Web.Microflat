@@ -5,6 +5,7 @@
  *   - reportService.getClientBusiness
  */
 
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import MetricCard from '../MetricCard';
 import ChartCard from '../ChartCard';
@@ -16,6 +17,7 @@ import {
   YAxis,
   Tooltip as RechartsTooltip,
   CartesianGrid,
+  LabelList,
 } from 'recharts';
 import {
   IconClient,
@@ -63,15 +65,36 @@ function CustomClientTooltip({ active, payload }) {
 
 export default function ClientsTab({
   clientBusinessData = [],
+  fromDate,
+  toDate,
   isLoading = false,
   error = null,
 }) {
   const navigate = useNavigate();
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 640
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const reportLink = (() => {
+    const qp = new URLSearchParams();
+    if (fromDate) qp.set('FromDate', fromDate);
+    if (toDate) qp.set('ToDate', toDate);
+    const qs = qp.toString();
+    return qs ? `/reports/client-business?${qs}` : '/reports/client-business';
+  })();
 
   const sortedClients = [...clientBusinessData].sort(
     (a, b) => (Number(b.orderValue) || 0) - (Number(a.orderValue) || 0)
   );
-  const topChartClients = sortedClients.slice(0, 8);
+  const topChartClients = sortedClients
+    .filter((c) => (Number(c.orderValue) || 0) > 0)
+    .slice(0, 8);
 
   const totalClients = clientBusinessData.length;
   const totalOrderValue = clientBusinessData.reduce((acc, c) => acc + (Number(c.orderValue) || 0), 0);
@@ -79,11 +102,14 @@ export default function ClientsTab({
   const totalInquiries = clientBusinessData.reduce((acc, c) => acc + (Number(c.inquiries) || 0), 0);
   const avgWinRate =
     totalInquiries > 0
-      ? Math.round((totalOrders / totalInquiries) * 100)
+      ? Math.min(100, Math.round((totalOrders / totalInquiries) * 100))
       : clientBusinessData.length > 0
-      ? Math.round(
-          clientBusinessData.reduce((acc, c) => acc + (Number(c.winPercent) || 0), 0) /
-            clientBusinessData.length
+      ? Math.min(
+          100,
+          Math.round(
+            clientBusinessData.reduce((acc, c) => acc + (Number(c.winPercent) || 0), 0) /
+              clientBusinessData.length
+          )
         )
       : 0;
 
@@ -139,50 +165,67 @@ export default function ClientsTab({
       {/* ── 2. Top Clients by Order Value Chart ───────────────────────────── */}
       <ChartCard
         title="Top Clients by Order Value"
-        subtitle="Highest-value client accounts in the selected period"
+        subtitle="Confirmed orders in period"
         actionText="Full Report"
-        actionLink="/reports/client-business"
+        actionLink={reportLink}
+        minHeight="min-h-0"
         isLoading={isLoading}
         error={error}
         isEmpty={!isLoading && topChartClients.length === 0}
-        emptyTitle="No client data yet"
-        emptyDescription="No client activity recorded in the selected period."
+        emptyTitle="No client orders yet"
+        emptyDescription="No clients have confirmed order value in the selected period."
       >
-        <div className="w-full h-[270px]">
+        <div
+          className="w-full [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none"
+          style={{ height: `${Math.max(180, topChartClients.length * 46 + 40)}px` }}
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={topChartClients}
-              margin={{ top: 10, right: 15, left: -10, bottom: 10 }}
+              layout="vertical"
+              margin={{ top: 8, right: isMobile ? 52 : 68, left: 4, bottom: 8 }}
             >
               <CartesianGrid
                 strokeDasharray="3 3"
                 stroke={chartColors.border || 'rgba(148, 163, 184, 0.2)'}
-                vertical={false}
               />
               <XAxis
-                dataKey="clientName"
-                stroke={chartColors.textMuted || '#94A3B8'}
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(name) =>
-                  typeof name === 'string' && name.length > 16 ? `${name.slice(0, 15)}…` : name
-                }
-              />
-              <YAxis
+                type="number"
                 tickFormatter={(v) => formatCompactINR(v)}
                 stroke={chartColors.textMuted || '#94A3B8'}
                 fontSize={11}
                 tickLine={false}
                 axisLine={false}
               />
+              <YAxis
+                type="category"
+                dataKey="clientName"
+                width={isMobile ? 96 : 140}
+                stroke={chartColors.textMuted || '#94A3B8'}
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(name) => {
+                  const maxLen = isMobile ? 13 : 20;
+                  return typeof name === 'string' && name.length > maxLen
+                    ? `${name.slice(0, maxLen - 1)}…`
+                    : name;
+                }}
+              />
               <RechartsTooltip content={<CustomClientTooltip />} />
               <Bar
                 dataKey="orderValue"
-                fill="#0076BA"
-                radius={[6, 6, 0, 0]}
-                barSize={32}
-              />
+                fill="#2563EB"
+                radius={[0, 4, 4, 0]}
+                barSize={16}
+              >
+                <LabelList
+                  dataKey="orderValue"
+                  position="right"
+                  formatter={(v) => formatCompactINR(v)}
+                  style={{ fill: chartColors.textMuted || '#64748B', fontSize: 11, fontWeight: 600 }}
+                />
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -193,7 +236,8 @@ export default function ClientsTab({
         title="Client-wise Business Breakdown"
         subtitle="Inquiries, quotations, orders and win rate per client"
         actionText="Full Report"
-        actionLink="/reports/client-business"
+        actionLink={reportLink}
+        minHeight="min-h-0"
         isLoading={isLoading}
         error={error}
         isEmpty={!isLoading && sortedClients.length === 0}
@@ -216,7 +260,7 @@ export default function ClientsTab({
               {sortedClients.slice(0, 10).map((client, idx) => (
                 <tr
                   key={client.clientCode || client.clientName || idx}
-                  onClick={() => navigate('/reports/client-business')}
+                  onClick={() => navigate(reportLink)}
                   className="hover:bg-surface/50 cursor-pointer transition-colors"
                 >
                   <td className="py-2.5 px-3 font-medium text-heading">
