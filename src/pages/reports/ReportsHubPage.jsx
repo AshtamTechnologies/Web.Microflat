@@ -13,16 +13,58 @@ import {
   Search,
   FileText,
 } from 'lucide-react';
-import { PageHeader, Card, Button, Input, Badge } from '../../components/ui';
+import { PageHeader, Card, Button, Input } from '../../components/ui';
 import { IconChartBar } from '../../constants/icons';
 import { useAuthContext } from '../../context/AuthContext';
 import { hasRolePermission } from '../../constants/roles';
 import { reportService } from '../../services';
 import { REPORT_CONFIGS } from './reportConfigs';
-import { MERGED_REPORT_CARDS } from './mergedReportConfigs';
-import { SHOW_REPORT_DEBUG_BADGES, getReportDebugMeta } from './reportDebugMeta';
 
-const SHOW_LEGACY_CATALOG = false;
+const SHOW_LEGACY_CATALOG = true;
+
+const HIDDEN_LEGACY_SLUGS = new Set([
+  'project-status',
+  'project-cost',
+  'tax-summary',
+]);
+
+const EXTRA_INDIVIDUAL_REPORTS = [
+  {
+    code: 'RPT-EXPIRY',
+    name: 'Quotation Expiry Alert',
+    description: 'Open quotations whose validity ends within the next 7, 15, or 30 days.',
+    area: 'Orders',
+    endpoint: '/api/reports/quotation-expiry',
+  },
+  {
+    code: 'RPT-MIS',
+    name: 'Monthly Sales MIS',
+    description: 'Month-by-month inquiries, quotations, orders, revenue, conversion %, and MoM growth.',
+    area: 'Sales & CRM',
+    endpoint: '/api/reports/monthly-mis',
+  },
+  {
+    code: 'RPT-DORMANT',
+    name: 'Dormant Clients',
+    description: 'Clients with no orders for 3, 6, or 12+ months, sorted longest inactive first.',
+    area: 'Master Directories',
+    endpoint: '/api/reports/dormant-clients',
+  },
+  {
+    code: 'RPT-ACTIVITY',
+    name: 'Sales Activity & Meeting Log',
+    description: 'Chronological log of inquiry activities, quotation negotiations, deal negotiations, and meetings.',
+    area: 'Sales & CRM',
+    endpoint: '/api/reports/sales-activity',
+  },
+  {
+    code: 'RPT-CYCLE',
+    name: 'Sales Cycle Duration',
+    description: 'Stage-by-stage days from Inquiry to Deal, Quotation, and Confirmed Order.',
+    area: 'Sales & CRM',
+    endpoint: '/api/reports/sales-cycle',
+  },
+];
 
 // Role access matrix mapped by endpoint slug
 const REPORT_ROLE_ACCESS = {
@@ -47,6 +89,11 @@ const REPORT_ROLE_ACCESS = {
   'client-directory': ['ADMIN', 'MANAGER', 'USER'],
   'vendor-compliance': ['ADMIN', 'MANAGER', 'PROCUREMENT'],
   'product-catalogue': ['ADMIN', 'MANAGER', 'USER'],
+  'quotation-expiry': ['ADMIN', 'MANAGER', 'USER'],
+  'monthly-mis': ['ADMIN', 'MANAGER'],
+  'dormant-clients': ['ADMIN', 'MANAGER', 'USER'],
+  'sales-activity': ['ADMIN', 'MANAGER', 'USER'],
+  'sales-cycle': ['ADMIN', 'MANAGER'],
 };
 
 // Fixed display order of business areas
@@ -81,6 +128,7 @@ export default function ReportsHubPage() {
   const [isLoading, setIsLoading] = useState(SHOW_LEGACY_CATALOG);
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedFolder, setSelectedFolder] = useState('ALL');
 
   const fetchCatalog = useCallback(async () => {
     setIsLoading(true);
@@ -100,43 +148,23 @@ export default function ReportsHubPage() {
     if (SHOW_LEGACY_CATALOG) fetchCatalog();
   }, [fetchCatalog]);
 
-  const mergedGroups = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    const roles = user?.roles?.length ? user.roles : (user?.primaryRole ? [user.primaryRole] : []);
-    const accessibleCards = MERGED_REPORT_CARDS.filter((card) =>
-      hasRolePermission(roles, card.roles)
-    );
-    const filteredCards = query
-      ? accessibleCards.filter((card) =>
-        `${card.title} ${card.description} ${card.area}`.toLowerCase().includes(query)
-      )
-      : accessibleCards;
-    return filteredCards.reduce((groups, card) => {
-      if (!groups[card.area]) groups[card.area] = [];
-      groups[card.area].push(card);
-      return groups;
-    }, {});
-  }, [searchQuery, user]);
-
-  const mergedAreas = useMemo(() => {
-    const preferred = ['Sales & CRM', 'Quotations & Orders', 'Projects', 'Approvals & Governance', 'Master Directories', 'People & Scorecards'];
-    return Object.keys(mergedGroups).sort((a, b) => {
-      const aIndex = preferred.indexOf(a);
-      const bIndex = preferred.indexOf(b);
-      if (aIndex === -1) return bIndex === -1 ? a.localeCompare(b) : 1;
-      if (bIndex === -1) return -1;
-      return aIndex - bIndex;
-    });
-  }, [mergedGroups]);
-
   // Filter reports by role and search query, then group by area
   const groupedReports = useMemo(() => {
-    if (!Array.isArray(catalog) || catalog.length === 0) return {};
+    const baseList = Array.isArray(catalog) ? [...catalog] : [];
+    const existingSlugs = new Set(baseList.map((r) => getSlug(r.endpoint)));
+    EXTRA_INDIVIDUAL_REPORTS.forEach((extra) => {
+      if (!existingSlugs.has(getSlug(extra.endpoint))) {
+        baseList.push(extra);
+      }
+    });
+    if (baseList.length === 0) return {};
 
     const q = searchQuery.trim().toLowerCase();
 
-    // 1. Role permission filter
-    const accessible = catalog.filter((r) => checkReportAccess(r, user));
+    // 1. Exclude hidden slugs & apply role permission filter
+    const accessible = baseList.filter(
+      (r) => !HIDDEN_LEGACY_SLUGS.has(getSlug(r.endpoint)) && checkReportAccess(r, user)
+    );
 
     // 2. Search filter
     const filtered = q
@@ -144,7 +172,8 @@ export default function ReportsHubPage() {
         (r) =>
           r.name?.toLowerCase().includes(q) ||
           r.description?.toLowerCase().includes(q) ||
-          r.code?.toLowerCase().includes(q)
+          r.code?.toLowerCase().includes(q) ||
+          (REPORT_CONFIGS[getSlug(r.endpoint)]?.title || '').toLowerCase().includes(q)
       )
       : accessible;
 
@@ -172,11 +201,16 @@ export default function ReportsHubPage() {
     });
   }, [groupedReports]);
 
+  const effectiveFolder =
+    selectedFolder === 'ALL' || (groupedReports[selectedFolder]?.length || 0) > 0
+      ? selectedFolder
+      : 'ALL';
+
   return (
     <div className="w-full space-y-6 pb-12">
       <PageHeader
         title="Reports"
-        subtitle="Operational, commercial, project, and governance reports across live ERP modules."
+        subtitle="Operational, commercial, and governance reports across live ERP modules."
         icon={<IconChartBar size={24} className="text-primary" />}
         actions={
           <div className="w-full sm:w-64">
@@ -190,89 +224,6 @@ export default function ReportsHubPage() {
           </div>
         }
       />
-
-      {!SHOW_LEGACY_CATALOG && mergedAreas.map((area) => (
-        <section key={area} className="space-y-3">
-          <div className="flex items-center justify-between border-b border-border/70 pb-2">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-heading flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-primary" />
-              {area}
-            </h3>
-            <span className="text-2xs text-text-muted font-mono">
-              {mergedGroups[area].length} {mergedGroups[area].length === 1 ? 'report' : 'reports'}
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {mergedGroups[area].map((report) => (
-              <Card
-                key={report.id}
-                padding="md"
-                className="flex flex-col justify-between border border-border bg-card hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
-                onClick={() => navigate(report.path || `/reports/merged/${report.id}`)}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">
-                      {report.title}
-                    </h4>
-                    {SHOW_REPORT_DEBUG_BADGES && (() => {
-                      const meta = getReportDebugMeta(report.id);
-                      if (!meta) return null;
-                      const isMerged = meta.mode.startsWith('Merged');
-                      return (
-                        <Badge variant={isMerged ? 'info' : 'active'} size="sm" className="shrink-0">
-                          {isMerged ? 'Merged' : 'Direct API'}
-                        </Badge>
-                      );
-                    })()}
-                  </div>
-                  <p className="text-xs text-text-muted leading-relaxed line-clamp-2 mt-1.5">
-                    {report.description}
-                  </p>
-                  {SHOW_REPORT_DEBUG_BADGES && (() => {
-                    const meta = getReportDebugMeta(report.id);
-                    if (!meta) return null;
-                    return (
-                      <div className="mt-2.5 flex flex-wrap gap-1">
-                        {meta.sources.map((src) => (
-                          <span
-                            key={src}
-                            className="inline-block rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text-muted border border-border/60"
-                          >
-                            API: {src}
-                          </span>
-                        ))}
-                        {meta.hasFrontendCalc && (
-                          <span className="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300 border border-amber-500/20">
-                            + Frontend Calc
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-                <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-end text-2xs">
-                  <span className="text-primary font-medium flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                    Open Report <ChevronRight size={14} />
-                  </span>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </section>
-      ))}
-
-      {!SHOW_LEGACY_CATALOG && mergedAreas.length === 0 && (
-        <Card padding="lg" className="border border-border bg-card text-center py-12">
-          <div className="max-w-sm mx-auto space-y-2">
-            <FileText size={32} className="mx-auto text-text-muted/60" />
-            <h3 className="text-sm font-semibold text-heading">No Reports Found</h3>
-            <p className="text-xs text-text-muted">
-              {searchQuery ? `No reports matched "${searchQuery}". Try a different keyword.` : 'No reports are available for your user account.'}
-            </p>
-          </div>
-        </Card>
-      )}
 
       {/* Loading Skeletons */}
       {SHOW_LEGACY_CATALOG && isLoading && (
@@ -350,11 +301,47 @@ export default function ReportsHubPage() {
         </Card>
       )}
 
+      {/* Zoho-style Module Folder Tabs */}
+      {SHOW_LEGACY_CATALOG && !isLoading && !error && sortedAreas.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+          {['ALL', ...sortedAreas].map((folder) => {
+            const isActive = effectiveFolder === folder;
+            const count =
+              folder === 'ALL'
+                ? sortedAreas.reduce((sum, a) => sum + (groupedReports[a]?.length || 0), 0)
+                : groupedReports[folder]?.length || 0;
+            return (
+              <button
+                key={folder}
+                type="button"
+                onClick={() => setSelectedFolder(folder)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-primary text-white shadow-2xs'
+                    : 'bg-surface text-text-muted hover:text-heading hover:bg-surface/80 border border-border/60'
+                }`}
+              >
+                <span>{folder === 'ALL' ? 'All Reports' : folder}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                    isActive ? 'bg-white/20 text-white' : 'bg-card text-text-muted'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Report Groups and Cards */}
       {SHOW_LEGACY_CATALOG &&
         !isLoading &&
         !error &&
-        sortedAreas.map((area) => {
+        sortedAreas
+          .filter((area) => effectiveFolder === 'ALL' || effectiveFolder === area)
+          .map((area) => {
           const reports = groupedReports[area];
           return (
             <div key={area} className="space-y-3">

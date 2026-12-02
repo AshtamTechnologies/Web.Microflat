@@ -161,7 +161,8 @@ export function quotationListItemFromApi(dto = {}) {
   const currentRevision = dto.latestRevisionNo ?? dto.currentRevision ?? dto.revisionNo ?? 0;
 
   return {
-    id: dto.id,
+    id: dto.id ?? dto.quotationId,
+    quotationId: dto.quotationId ?? dto.id ?? null,
     quotationNo: dto.quotationNo || '',
     quotationDate: dto.revisionDate || dto.quotationDate ? String(dto.revisionDate || dto.quotationDate).slice(0, 10) : '',
     currentRevision,
@@ -390,7 +391,8 @@ export function quotationDetailFromApi(dto = {}) {
   const resolvedStatus = isPoStatus || poReceived ? 'PO Received' : initialStatus;
 
   return {
-    id: dto.id,
+    id: dto.id ?? dto.quotationId,
+    quotationId: dto.quotationId ?? dto.id ?? null,
     quotationNo: dto.quotationNo || '',
     inquiryId: dto.inquiryId,
     inquiryNo: dto.inquiryNo || '',

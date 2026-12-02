@@ -9,7 +9,7 @@
  */
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   IconAdd,
@@ -88,6 +88,25 @@ function toTermsArray(val, fallback = []) {
   return fallback;
 }
 
+function mergePoIntoQuote(quote, poData) {
+  if (!quote || !poData) return quote;
+  const resolvedPoNo = poData.poNumber || poData.clientPoNo || poData.poNo || quote.poNumber || '';
+  const resolvedPoDate =
+    poData.receivedOn ||
+    poData.poReceivedDate ||
+    poData.clientPoDate ||
+    poData.poDate ||
+    quote.poReceivedDate ||
+    '';
+  return {
+    ...quote,
+    poDetails: poData,
+    poNumber: resolvedPoNo,
+    poReceivedDate: resolvedPoDate,
+    expectedDeliveryDate: poData.expectedDeliveryDate || quote.expectedDeliveryDate,
+  };
+}
+
 function buildPrefillFromQuotation(quotation) {
   if (!quotation) return null;
   const revIdx =
@@ -125,9 +144,27 @@ function buildPrefillFromQuotation(quotation) {
     contactPerson: quotation.contactPerson || latestRev?.contactPerson || '',
     contactEmail: quotation.contactEmail || latestRev?.contactEmail || '',
     contactPhone: quotation.contactPhone || latestRev?.contactPhone || '',
-    clientPoNo: quotation.poDetails?.poNumber || quotation.poNumber || quotation.clientPoNo || '',
-    clientPoDate: (quotation.poDetails?.receivedOn || quotation.poReceivedDate || quotation.poDate)
-      ? String(quotation.poDetails?.receivedOn || quotation.poReceivedDate || quotation.poDate).slice(0, 10)
+    clientPoNo:
+      quotation.poDetails?.poNumber ||
+      quotation.poDetails?.clientPoNo ||
+      quotation.poDetails?.poNo ||
+      quotation.poNumber ||
+      quotation.clientPoNo ||
+      '',
+    clientPoDate: (
+      quotation.poDetails?.receivedOn ||
+      quotation.poDetails?.poReceivedDate ||
+      quotation.poDetails?.clientPoDate ||
+      quotation.poReceivedDate ||
+      quotation.poDate
+    )
+      ? String(
+          quotation.poDetails?.receivedOn ||
+            quotation.poDetails?.poReceivedDate ||
+            quotation.poDetails?.clientPoDate ||
+            quotation.poReceivedDate ||
+            quotation.poDate
+        ).slice(0, 10)
       : '',
     expectedDeliveryDate: (quotation.poDetails?.expectedDeliveryDate || quotation.expectedDeliveryDate)
       ? String(quotation.poDetails?.expectedDeliveryDate || quotation.expectedDeliveryDate).slice(0, 10)
@@ -145,13 +182,31 @@ function buildPrefillFromQuotation(quotation) {
       : [],
     taxes: latestRev?.taxes || quotation.taxes || [],
     termsAndConditions: quotation.termsAndConditions || '',
-    lineItems: availableItems.map((item) => ({
-      ...item,
-      id: item.id ?? null,
-      quotationLineItemId: item.id ?? null,
-      otherCharges: item.otherCharges ?? '',
-      taxPercent: item.taxPercent == null ? null : Number(item.taxPercent),
-    })),
+    lineItems: availableItems.map((item) => {
+      const desc = item.description || item.specification || '';
+      const stdFromDesc = !item.standardCode && !item.standards && desc
+        ? (desc.match(/\b(IS-[0-9]+(?:-[0-9]+)?|DIN-[0-9]+|BS-[0-9]+|ASME|JIS)\b/i)?.[1] || '')
+        : '';
+      const grdFromDesc = !item.gradeCode && !item.grade && desc
+        ? (desc.match(/\b(Gr-[0-9A-Za-z]+|Grade\s+(?!Gr\b)[0-9A-Za-z-]+)/i)?.[1] || '')
+        : '';
+      const sizeFromDesc = !item.variantName && desc
+        ? (desc.match(/Size:\s*([^;\n]+)/i)?.[1]?.trim() || '')
+        : '';
+      return {
+        ...item,
+        id: item.id ?? null,
+        quotationLineItemId: item.id ?? null,
+        itemCode: item.itemCode || item.productCode || '',
+        variantName: item.variantName || sizeFromDesc || '',
+        standards: item.standards || item.standardCode || stdFromDesc,
+        standardCode: item.standardCode || item.standards || stdFromDesc,
+        grade: item.grade || item.gradeCode || grdFromDesc,
+        gradeCode: item.gradeCode || item.grade || grdFromDesc,
+        otherCharges: item.otherCharges ?? '',
+        taxPercent: item.taxPercent == null ? null : Number(item.taxPercent),
+      };
+    }),
   };
 }
 
@@ -173,8 +228,10 @@ function formatAddressForDisplay(a) {
 export default function SalesOrderFormPage() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const initialQuotationId = searchParams.get('quotationId') || '';
+  const passedQuotation = location.state?.quotation || null;
 
   const isEditMode = Boolean(id);
   const {
@@ -210,6 +267,11 @@ export default function SalesOrderFormPage() {
   const [isLoadingClients, setIsLoadingClients] = useState(false);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const hasPrefilledInitialQuoteRef = useRef(false);
+  const [linkedQuotationPo, setLinkedQuotationPo] = useState(() => {
+    if (Boolean(id) || !initialQuotationId || !passedQuotation) return { poNo: '', poDate: '' };
+    const p = buildPrefillFromQuotation(passedQuotation);
+    return { poNo: p?.clientPoNo || '', poDate: p?.clientPoDate || '' };
+  });
 
   // Drawer & Line Item Builder State
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -449,7 +511,7 @@ export default function SalesOrderFormPage() {
     const map = new Map();
     allCandidates.forEach((q) => {
       if (!q) return;
-      const key = String(q.id ?? q.quotationId ?? q.quotationNo ?? '');
+      const key = String(q.quotationNo || q.id || q.quotationId || '').trim().toLowerCase();
       if (!key) return;
       if (isEligible(q) && !map.has(key)) {
         map.set(key, q);
@@ -460,7 +522,7 @@ export default function SalesOrderFormPage() {
     if (map.size === 0) {
       allCandidates.forEach((q) => {
         if (!q) return;
-        const key = String(q.id ?? q.quotationId ?? q.quotationNo ?? '');
+        const key = String(q.quotationNo || q.id || q.quotationId || '').trim().toLowerCase();
         if (!key) return;
         const s = String(q.status || '').toLowerCase().replace(/[\s_-]/g, '');
         if (s !== 'lost' && s !== 'cancelled' && !map.has(key)) {
@@ -475,7 +537,6 @@ export default function SalesOrderFormPage() {
   const quotationOptions = useMemo(
     () => confirmedQuotations.map((q) => {
       const clientName = q.clientName || q.client?.clientName || q.client?.companyName || q.customerName;
-      const poNumber = q.poDetails?.poNumber || q.poNumber || q.clientPoNo;
       const optVal =
         (typeof q.id === 'number' && Number.isInteger(q.id) && q.id > 0)
           ? q.id
@@ -489,7 +550,7 @@ export default function SalesOrderFormPage() {
           ?? q.id;
       return {
         value: optVal,
-        label: [q.quotationNo, clientName, poNumber ? `(PO: ${poNumber})` : ''].filter(Boolean).join(' — '),
+        label: [q.quotationNo, clientName].filter(Boolean).join(' — '),
       };
     }),
     [confirmedQuotations]
@@ -552,6 +613,12 @@ export default function SalesOrderFormPage() {
           (q) =>
             String(q.id).toLowerCase() === initialQuotationId.toLowerCase() ||
             String(q.quotationNo).toLowerCase() === initialQuotationId.toLowerCase()
+        ) || (
+          passedQuotation &&
+          (String(passedQuotation.id) === String(initialQuotationId) ||
+            String(passedQuotation.quotationNo || '').toLowerCase() === initialQuotationId.toLowerCase())
+            ? passedQuotation
+            : null
         )
       : null;
 
@@ -678,7 +745,6 @@ export default function SalesOrderFormPage() {
     if (!isEditMode && initialQuotationId && !hasPrefilledInitialQuoteRef.current) {
       let isMounted = true;
       async function loadInitialQuote() {
-        hasPrefilledInitialQuoteRef.current = true;
         try {
           let fullQuote = null;
           let numericId = null;
@@ -687,10 +753,7 @@ export default function SalesOrderFormPage() {
             fullQuote = await quotationService.getQuotationById(numericId).catch(() => null);
             const poData = await quotationService.getQuotationPo(numericId).catch(() => null);
             if (fullQuote && poData) {
-              fullQuote.poDetails = poData;
-              fullQuote.poNumber = poData.poNumber || fullQuote.poNumber;
-              fullQuote.poReceivedDate = poData.receivedOn || poData.poReceivedDate || fullQuote.poReceivedDate;
-              fullQuote.expectedDeliveryDate = poData.expectedDeliveryDate || fullQuote.expectedDeliveryDate;
+              fullQuote = mergePoIntoQuote(fullQuote, poData);
             }
           }
 
@@ -699,7 +762,7 @@ export default function SalesOrderFormPage() {
               (q) => String(q.id) === String(initialQuotationId) ||
                      String(q.quotationId) === String(initialQuotationId) ||
                      String(q.quotationNo) === String(initialQuotationId)
-            );
+            ) || passedQuotation;
             if (quote) {
               const candId = [quote.id, quote.quotationId].find(
                 (v) => (typeof v === 'number' && Number.isInteger(v) && v > 0) ||
@@ -710,20 +773,26 @@ export default function SalesOrderFormPage() {
                 fullQuote = await quotationService.getQuotationById(numericId).catch(() => null);
                 const poData = await quotationService.getQuotationPo(numericId).catch(() => null);
                 if (fullQuote && poData) {
-                  fullQuote.poDetails = poData;
-                  fullQuote.poNumber = poData.poNumber || fullQuote.poNumber;
-                  fullQuote.poReceivedDate = poData.receivedOn || poData.poReceivedDate || fullQuote.poReceivedDate;
-                  fullQuote.expectedDeliveryDate = poData.expectedDeliveryDate || fullQuote.expectedDeliveryDate;
+                  fullQuote = mergePoIntoQuote(fullQuote, poData);
                 }
               }
               fullQuote = fullQuote || quote;
             }
           }
 
+          if (fullQuote && passedQuotation?.poDetails && !fullQuote.poDetails?.poNumber && !fullQuote.poNumber) {
+            fullQuote = mergePoIntoQuote(fullQuote, passedQuotation.poDetails);
+          }
+
           if (isMounted && fullQuote) {
             const prefill = buildPrefillFromQuotation(fullQuote);
             if (prefill) {
+              hasPrefilledInitialQuoteRef.current = true;
               if (numericId) prefill.quotationId = numericId;
+              setLinkedQuotationPo({
+                poNo: prefill.clientPoNo || '',
+                poDate: prefill.clientPoDate || '',
+              });
               setFormData((prev) => ({
                 ...prev,
                 ...prefill,
@@ -755,6 +824,8 @@ export default function SalesOrderFormPage() {
 
   const [errors, setErrors] = useState({});
   const [docRemarks, setDocRemarks] = useState('');
+  const [stagedDocFile, setStagedDocFile] = useState(null);
+  const [docFileError, setDocFileError] = useState('');
 
   const clientOptions = useMemo(() => {
     return activeClients.map((c) => {
@@ -1068,6 +1139,16 @@ export default function SalesOrderFormPage() {
           }
           if (detailRes) {
             setProductDetailsMap((prev) => ({ ...prev, [drawerProduct]: detailRes }));
+            setDrawerStandard((prevStd) => {
+              if (prevStd) return prevStd;
+              return (
+                detailRes.primaryStandard ||
+                detailRes.primaryStandardCode ||
+                (Array.isArray(detailRes.standards) && detailRes.standards[0]?.standardCode) ||
+                (Array.isArray(detailRes.supportedStandards) && detailRes.supportedStandards[0]) ||
+                ''
+              );
+            });
             if (!isDescriptionEdited && detailRes.description) {
               setDrawerDescription(detailRes.description);
             }
@@ -1146,6 +1227,22 @@ export default function SalesOrderFormPage() {
     const curStd = String(drawerStandard || '').trim();
     if (!curStd) return [];
 
+    // 1. Check product's own standard->grades mapping if available
+    if (Array.isArray(activeProductObj?.standards)) {
+      const prodStd = activeProductObj.standards.find(
+        (s) =>
+          String(s.standardCode || '').toLowerCase() === curStd.toLowerCase() ||
+          String(s.standardId || s.id || '') === curStd
+      );
+      if (prodStd && Array.isArray(prodStd.grades) && prodStd.grades.length > 0) {
+        return prodStd.grades.map((g) => ({
+          value: g.gradeCode,
+          label: `${g.gradeCode}${g.description ? ` · ${g.description}` : ''}`,
+        }));
+      }
+    }
+
+    // 2. Fallback to StandardsContext gradeMapping
     const matchedMapping = (gradeMapping || []).find((m) =>
       String(m.standardCode || '').toLowerCase() === curStd.toLowerCase() ||
       String(m.standardId || '') === curStd
@@ -1159,7 +1256,7 @@ export default function SalesOrderFormPage() {
         }));
     }
     return [];
-  }, [drawerStandard, gradeMapping]);
+  }, [drawerStandard, activeProductObj, gradeMapping]);
 
   const parseDimsFromOrderVariant = useCallback((v) => {
     if (!v) return { length: 0, width: 0 };
@@ -1326,10 +1423,7 @@ export default function SalesOrderFormPage() {
         fullQuote = await quotationService.getQuotationById(numericId);
         const poData = await quotationService.getQuotationPo(numericId).catch(() => null);
         if (fullQuote && poData) {
-          fullQuote.poDetails = poData;
-          fullQuote.poNumber = poData.poNumber || fullQuote.poNumber;
-          fullQuote.poReceivedDate = poData.receivedOn || poData.poReceivedDate || fullQuote.poReceivedDate;
-          fullQuote.expectedDeliveryDate = poData.expectedDeliveryDate || fullQuote.expectedDeliveryDate;
+          fullQuote = mergePoIntoQuote(fullQuote, poData);
         }
       } catch (err) {
         console.warn(`GET /api/quotations/${numericId} failed:`, err);
@@ -1352,7 +1446,13 @@ export default function SalesOrderFormPage() {
     }
 
     // 3. Fallback gracefully to the in-memory quote if server detail endpoint returned 404
-    const sourceQuote = fullQuote || quote;
+    let sourceQuote = fullQuote || quote;
+    if (sourceQuote && !sourceQuote.poDetails?.poNumber && !sourceQuote.poNumber && (quote.poNumber || quote.poDetails?.poNumber)) {
+      sourceQuote = mergePoIntoQuote(sourceQuote, quote.poDetails || {
+        poNumber: quote.poNumber,
+        poReceivedDate: quote.poReceivedDate || quote.poDate,
+      });
+    }
     const prefill = buildPrefillFromQuotation(sourceQuote);
 
     if (prefill) {
@@ -1360,6 +1460,10 @@ export default function SalesOrderFormPage() {
       if (numericId && (!prefill.quotationId || typeof prefill.quotationId !== 'number')) {
         prefill.quotationId = numericId;
       }
+      setLinkedQuotationPo({
+        poNo: prefill.clientPoNo || '',
+        poDate: prefill.clientPoDate || '',
+      });
       setFormData((prev) => ({
         ...prev,
         ...prefill,
@@ -1427,7 +1531,7 @@ export default function SalesOrderFormPage() {
     let resolvedGrade = item.grade || item.gradeCode || item.GradeCode || '';
     if (!resolvedGrade) {
       const desc = item.description || item.technicalDetails || '';
-      const gradeMatch = desc.match(/\b(Grade\s+[0-9A-Za-z]+|Gr-[0-9A-Za-z]+)/i);
+      const gradeMatch = desc.match(/\b(Gr-[0-9A-Za-z]+|Grade\s+(?!Gr\b)[0-9A-Za-z-]+)/i);
       if (gradeMatch) {
         resolvedGrade = gradeMatch[1];
       }
@@ -1635,7 +1739,7 @@ export default function SalesOrderFormPage() {
       productId: activeProductId,
       productName: activeProductObj?.productName || '',
       variantId: activeVariantObj?.id || activeVariantObj?.productVariantId || '',
-      variantName: activeVariantObj?.variantName || activeVariantObj?.name || '',
+      variantName: activeVariantObj?.variantDetails || activeVariantObj?.variantName || activeVariantObj?.name || activeVariantObj?.size || '',
       standards: drawerStandard,
       standardCode: drawerStandard,
       grade: drawerGrade,
@@ -1716,6 +1820,35 @@ export default function SalesOrderFormPage() {
       documents: (prev.documents || []).filter((d) => d.id !== docId),
     }));
     toast.success('Document removed');
+  }
+
+  function handleAddStagedDocument() {
+    if (!stagedDocFile) {
+      setDocFileError('Please select or drop a file before adding.');
+      toast.error('Please select a file to attach.');
+      return;
+    }
+
+    const newDoc = {
+      id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fileName: stagedDocFile.fileName,
+      documentTypeId: stagedDocFile.documentTypeId || null,
+      documentType: stagedDocFile.documentTypeName || stagedDocFile.documentType || 'Order Confirmation',
+      documentTypeName: stagedDocFile.documentTypeName || stagedDocFile.documentType || 'Order Confirmation',
+      fileSize: stagedDocFile.fileSize || '—',
+      file: stagedDocFile.file || null,
+      remarks: docRemarks.trim(),
+      uploadedAt: new Date().toISOString().split('T')[0],
+    };
+
+    setFormData((prev) => ({
+      ...prev,
+      documents: [newDoc, ...(prev.documents || [])],
+    }));
+    setStagedDocFile(null);
+    setDocRemarks('');
+    setDocFileError('');
+    toast.success(`Attached "${newDoc.fileName}"`);
   }
 
   function validate(targetStatus) {
@@ -1965,13 +2098,13 @@ export default function SalesOrderFormPage() {
           )}
 
           {/* Linked Customer PO Banner when quotation has PO details */}
-          {orderMode === 'QUOTATION' && formData.clientPoNo && (
+          {orderMode === 'QUOTATION' && linkedQuotationPo.poNo && (
             <div className="p-3 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-between text-xs text-primary">
               <div className="flex items-center gap-2">
                 <IconCheck size={16} className="shrink-0" />
                 <span>
-                  Linked Customer PO: <strong>{formData.clientPoNo}</strong>
-                  {formData.clientPoDate ? ` (${formatDate(formData.clientPoDate)})` : ''}
+                  Linked Customer PO: <strong>{linkedQuotationPo.poNo}</strong>
+                  {linkedQuotationPo.poDate ? ` (${formatDate(linkedQuotationPo.poDate)})` : ''}
                 </span>
               </div>
               {formData.documents.some((d) => d.documentType === 'Client PO') && (
@@ -2045,7 +2178,14 @@ export default function SalesOrderFormPage() {
           <FormGrid columns={3}>
             <Input
               label="Client PO No"
+              required
               placeholder="e.g. PO-BP-4471"
+              disabled={orderMode === 'QUOTATION' && Boolean(linkedQuotationPo.poNo)}
+              hint={
+                orderMode === 'QUOTATION' && linkedQuotationPo.poNo
+                  ? 'Auto-filled from linked quotation PO'
+                  : undefined
+              }
               value={formData.clientPoNo}
               error={errors.clientPoNo}
               onChange={(e) =>
@@ -2055,6 +2195,8 @@ export default function SalesOrderFormPage() {
 
             <DatePicker
               label="Client PO Date"
+              disabled={orderMode === 'QUOTATION' && Boolean(linkedQuotationPo.poDate)}
+              value={formData.clientPoDate}
               value={formData.clientPoDate}
               onChange={(e) =>
                 setFormData((prev) => ({ ...prev, clientPoDate: e.target.value }))
@@ -2430,7 +2572,7 @@ export default function SalesOrderFormPage() {
                   </span>
                 </div>
               ))
-            ) : formData.taxTreatment === 'INTRA_STATE' ? (
+            ) : totals.totalTax > 0 && formData.taxTreatment === 'INTRA_STATE' ? (
               <>
                 <div className="flex justify-between text-text-muted">
                   <span>CGST</span>
@@ -2445,16 +2587,16 @@ export default function SalesOrderFormPage() {
                   </span>
                 </div>
               </>
-            ) : (
+            ) : totals.totalTax > 0 ? (
               <div className="flex justify-between text-text-muted">
                 <span>
-                  {formData.taxTreatment === 'INTER_STATE' ? 'IGST' : 'Tax (0%)'}
+                  {formData.taxTreatment === 'INTER_STATE' ? 'IGST' : 'Tax'}
                 </span>
                 <span className="font-mono">
                   {formatCurrency(totals.totalTax, formData.currency)}
                 </span>
               </div>
-            )}
+            ) : null}
             <div className="pt-2 border-t border-border flex justify-between items-center text-sm font-bold text-heading">
               <span>Grand Total</span>
               <Badge variant="primary" size="md" className="font-mono">
@@ -2481,38 +2623,43 @@ export default function SalesOrderFormPage() {
         }
       >
         <div className="space-y-4">
-          <div className="p-4 bg-surface/40 border border-border rounded-xl space-y-4">
+          <div className="p-4 bg-surface/40 border border-border rounded-xl space-y-3">
             <DocumentUploader
-              label="Select or Drop Document Files"
+              label="Select or Drop Document File"
               moduleFilter="ORDER_CONFIRMATION"
               showDocTypeSelect={true}
               docTypeLabel="Document Type"
               defaultDocTypeKeyword="Order"
-              multiple={true}
-              onFilesAdded={(newFiles) => {
-                const enriched = newFiles.map((f) => ({
-                  ...f,
-                  remarks: docRemarks.trim(),
-                }));
-                setFormData((prev) => ({
-                  ...prev,
-                  documents: [...enriched, ...(prev.documents || [])],
-                }));
-                setDocRemarks('');
-                toast.success(
-                  enriched.length === 1
-                    ? `Attached "${enriched[0].fileName}"`
-                    : `Attached ${enriched.length} documents`
-                );
+              value={stagedDocFile}
+              onChange={(val) => {
+                setStagedDocFile(val);
+                if (val) setDocFileError('');
               }}
+              error={docFileError}
+              compact={true}
             />
 
-            <Input
-              label="Remarks / Description for Attached Files (Optional)"
-              placeholder="e.g. Client signed PO PDF or delivery schedule notes"
-              value={docRemarks}
-              onChange={(e) => setDocRemarks(e.target.value)}
-            />
+            <div className="flex items-end gap-2 pt-0.5">
+              <div className="flex-1 min-w-0">
+                <Input
+                  label="Remarks / Description (Optional)"
+                  placeholder="e.g. Client signed PO PDF or delivery schedule notes"
+                  value={docRemarks}
+                  onChange={(e) => setDocRemarks(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={handleAddStagedDocument}
+                className="text-xs font-semibold shrink-0 h-9"
+                icon={IconAdd}
+                disabled={!stagedDocFile}
+              >
+                Add
+              </Button>
+            </div>
           </div>
 
           {(formData.documents || []).length > 0 && (

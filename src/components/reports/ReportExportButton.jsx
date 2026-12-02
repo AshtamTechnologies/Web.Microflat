@@ -9,7 +9,11 @@ import * as XLSX from 'xlsx';
 import { FileSpreadsheet } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '../ui';
-import { formatDate } from '../../utils/dateUtils';
+import { formatDate, formatDateTime } from '../../utils/dateUtils';
+import {
+  SHOW_FRONTEND_CALC_FIELDS,
+  isFrontendOnlyField,
+} from '../../pages/reports/reportDebugMeta';
 
 const SKIP_EXTRA_KEYS = new Set([
   'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
@@ -18,6 +22,7 @@ const SKIP_EXTRA_KEYS = new Set([
 ]);
 
 function formatExtraFieldLabel(key) {
+  if (key === 'isActive') return 'Active';
   return String(key)
     .replace(/([A-Z])/g, ' $1')
     .replace(/^./, (s) => s.toUpperCase())
@@ -68,14 +73,24 @@ function inferExtraColumnDef(key, exportRows) {
   return { key, label, format: 'text' };
 }
 
-function expandExportColumns(baseColumns, exportRows) {
+function expandExportColumns(baseColumns, exportRows, reportSlug = '') {
   const seen = new Set(baseColumns.map((col) => col.key));
   const extraCols = [];
 
   exportRows.forEach((row) => {
     if (!row || typeof row !== 'object') return;
     Object.keys(row).forEach((key) => {
-      if (seen.has(key) || SKIP_EXTRA_KEYS.has(key) || typeof row[key] === 'function') return;
+      const isRawIdKey = /^.+Id$/.test(key);
+      const isHiddenCalc = !SHOW_FRONTEND_CALC_FIELDS && isFrontendOnlyField(reportSlug, key);
+      if (
+        seen.has(key) ||
+        SKIP_EXTRA_KEYS.has(key) ||
+        isRawIdKey ||
+        isHiddenCalc ||
+        typeof row[key] === 'function'
+      ) {
+        return;
+      }
       seen.add(key);
       extraCols.push(inferExtraColumnDef(key, exportRows));
     });
@@ -117,6 +132,9 @@ function formatCellForExcel(column, row) {
     case 'date':
       return formatDate(value);
 
+    case 'datetime':
+      return formatDateTime(value);
+
     default:
       if (typeof value === 'object') {
         return JSON.stringify(value);
@@ -129,6 +147,7 @@ export default function ReportExportButton({
   data = [],
   columns = [],
   filename = 'report',
+  reportSlug = '',
   disabled = false,
   className = '',
   onExportAll = null,
@@ -169,7 +188,7 @@ export default function ReportExportButton({
 
     try {
       const resolvedColumns = includeExtraFields
-        ? expandExportColumns(columns, exportRows)
+        ? expandExportColumns(columns, exportRows, reportSlug)
         : columns;
 
       // Build headers & data matrix

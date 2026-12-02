@@ -89,15 +89,23 @@ export function calculateSalesOrderTotals(
   let cgst = 0;
   let sgst = 0;
   let igst = 0;
+  const taxesBreakdown = [];
 
   if (Array.isArray(selectedTaxes) && selectedTaxes.length > 0) {
-    selectedTaxes.forEach((t) => {
+    selectedTaxes.forEach((t, idx) => {
       const pct = Number(t.taxPercent || t.percent || 0);
       const taxAmt = ((subtotal + extraCharges) * pct) / 100;
-      const name = (t.taxName || t.name || '').toUpperCase();
+      const rawName = t.taxName || t.name || 'Tax';
+      const name = rawName.toUpperCase();
       if (name.includes('CGST')) cgst += taxAmt;
       else if (name.includes('SGST')) sgst += taxAmt;
       else if (name.includes('IGST')) igst += taxAmt;
+      taxesBreakdown.push({
+        id: t.taxConfigDetailId ?? t.id ?? idx,
+        name: rawName,
+        percent: pct,
+        amount: taxAmt,
+      });
     });
   } else if (taxTreatment === 'INTRA_STATE') {
     cgst = (lineTaxAmount + extraTax) / 2;
@@ -106,7 +114,10 @@ export function calculateSalesOrderTotals(
     igst = lineTaxAmount + extraTax;
   }
 
-  const totalTax = cgst + sgst + igst || (lineTaxAmount + extraTax);
+  const totalTax =
+    taxesBreakdown.length > 0
+      ? taxesBreakdown.reduce((sum, tx) => sum + tx.amount, 0)
+      : (cgst + sgst + igst || (lineTaxAmount + extraTax));
   const grandTotal = subtotal + extraCharges + totalTax;
 
   return {
@@ -116,6 +127,7 @@ export function calculateSalesOrderTotals(
     cgst,
     sgst,
     igst,
+    taxesBreakdown,
     totalTax,
     grandTotal,
   };
