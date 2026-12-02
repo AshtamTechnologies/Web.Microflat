@@ -349,7 +349,6 @@ export default function App() {
 
               {/* Reports Routes */}
               <Route path="/reports" element={<ReportsHubPage />} />
-              <Route path="/reports/merged/:reportId" element={<ReportViewPage />} />
               <Route path="/reports/inquiry-register" element={<ReportViewPage />} />
               <Route path="/reports/pending-follow-up" element={<ReportViewPage />} />
               <Route path="/reports/sales-funnel" element={<ReportViewPage />} />
@@ -371,6 +370,11 @@ export default function App() {
               <Route path="/reports/client-directory" element={<ReportViewPage />} />
               <Route path="/reports/vendor-compliance" element={<ReportViewPage />} />
               <Route path="/reports/product-catalogue" element={<ReportViewPage />} />
+              <Route path="/reports/quotation-expiry" element={<ReportViewPage />} />
+              <Route path="/reports/monthly-mis" element={<ReportViewPage />} />
+              <Route path="/reports/dormant-clients" element={<ReportViewPage />} />
+              <Route path="/reports/sales-activity" element={<ReportViewPage />} />
+              <Route path="/reports/sales-cycle" element={<ReportViewPage />} />
 
               {/* Configuration Routes */}
               <Route path="/configuration/series" element={<Navigate to="/configuration/series/po" replace />} />
