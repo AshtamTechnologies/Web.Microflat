@@ -113,6 +113,14 @@ export default function ClientsTab({
         )
       : 0;
 
+  const confirmedOrdersLink = (() => {
+    const qp = new URLSearchParams();
+    if (fromDate) qp.set('fromDate', fromDate);
+    if (toDate) qp.set('toDate', toDate);
+    qp.set('status', 'Confirmed');
+    return `/sales-orders?${qp.toString()}`;
+  })();
+
   return (
     <div className="space-y-6">
       {/* ── 1. Client KPIs Grid ───────────────────────────────────────────── */}
@@ -136,7 +144,7 @@ export default function ClientsTab({
           iconColor="text-emerald-600"
           iconBg="bg-emerald-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/reports/client-business')}
+          onClick={() => navigate(reportLink)}
         />
 
         <MetricCard
@@ -147,7 +155,7 @@ export default function ClientsTab({
           iconColor="text-indigo-600"
           iconBg="bg-indigo-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/sales-orders')}
+          onClick={() => navigate(confirmedOrdersLink)}
         />
 
         <MetricCard
@@ -158,7 +166,7 @@ export default function ClientsTab({
           iconColor="text-amber-600"
           iconBg="bg-amber-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/reports/client-business')}
+          onClick={() => navigate(reportLink)}
         />
       </div>
 

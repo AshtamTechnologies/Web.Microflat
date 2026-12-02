@@ -209,6 +209,22 @@ export default function SalesCrmTab({
     .sort((a, b) => (Number(b.daysPending) || 0) - (Number(a.daysPending) || 0))
     .slice(0, 5);
 
+  const dateQuery = (() => {
+    const qp = new URLSearchParams();
+    if (fromDate) qp.set('fromDate', fromDate);
+    if (toDate) qp.set('toDate', toDate);
+    const qs = qp.toString();
+    return qs ? `?${qs}` : '';
+  })();
+
+  const confirmedOrdersLink = (() => {
+    const qp = new URLSearchParams();
+    if (fromDate) qp.set('fromDate', fromDate);
+    if (toDate) qp.set('toDate', toDate);
+    qp.set('status', 'Confirmed');
+    return `/sales-orders?${qp.toString()}`;
+  })();
+
   return (
     <div className="space-y-6">
       {/* ── 1. Top Sales KPIs Grid ────────────────────────────────────────── */}
@@ -221,7 +237,7 @@ export default function SalesCrmTab({
           iconColor="text-sky-600"
           iconBg="bg-sky-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/inquiries')}
+          onClick={() => navigate(`/inquiries${dateQuery}`)}
         />
 
         <MetricCard
@@ -232,7 +248,7 @@ export default function SalesCrmTab({
           iconColor="text-indigo-600"
           iconBg="bg-indigo-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/deals')}
+          onClick={() => navigate(`/deals${dateQuery}`)}
         />
 
         <MetricCard
@@ -243,7 +259,7 @@ export default function SalesCrmTab({
           iconColor="text-amber-600"
           iconBg="bg-amber-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/quotations')}
+          onClick={() => navigate(`/quotations${dateQuery}`)}
         />
 
         <MetricCard
@@ -254,7 +270,7 @@ export default function SalesCrmTab({
           iconColor="text-emerald-600"
           iconBg="bg-emerald-500/10"
           isLoading={isLoading}
-          onClick={() => navigate('/sales-orders')}
+          onClick={() => navigate(confirmedOrdersLink)}
         />
       </div>
 
