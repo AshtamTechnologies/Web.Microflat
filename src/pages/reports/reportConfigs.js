@@ -33,6 +33,19 @@ function numberValue(value) {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function stripHtml(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const text = String(value)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text || '—';
+}
+
 async function enhanceInquiryRegister(params) {
   const response = await reportService.getInquiryRegister(params);
   return mapReportResponse(response, (row) => {
@@ -47,7 +60,7 @@ async function enhanceInquiryRegister(params) {
 
 async function enhancePendingFollowUp(params) {
   const response = await reportService.getPendingFollowUp(params);
-  return mapReportResponse(response, (row) => {
+  const mapped = mapReportResponse(response, (row) => {
     const daysPending = numberValue(row.daysPending);
     const urgencyLevel =
       daysPending > 30
@@ -57,6 +70,22 @@ async function enhancePendingFollowUp(params) {
           : 'Normal (<15d)';
     return { ...row, urgencyLevel };
   });
+
+  if (mapped && Array.isArray(mapped.summary)) {
+    return {
+      ...mapped,
+      summary: mapped.summary.map((s) => {
+        const rawLabel = String(s?.label || '').trim();
+        const isBucket = /^(0-7|0–7|8-15|8–15|16-30|16–30|30\+)$/.test(rawLabel);
+        return {
+          ...s,
+          label: isBucket ? `${rawLabel} Days` : rawLabel,
+          format: s.format || (isBucket ? 'currency' : undefined),
+        };
+      }),
+    };
+  }
+  return mapped;
 }
 
 async function enhanceDealPipeline(params) {
@@ -689,6 +718,7 @@ export const REPORT_CONFIGS = {
     title: 'Price & Discount Variance',
     subtitle: 'Analysis of standard price deviations, special discounts, and margins offered.',
     fetchFn: reportService.getPriceDiscount,
+    hideSummaryCards: true,
     filters: [
       { type: 'daterange', fromKey: 'FromDate', toKey: 'ToDate', label: 'Date Range' },
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
@@ -742,7 +772,7 @@ export const REPORT_CONFIGS = {
       title: 'Monthly Order Value',
       dataKey: 'months',
       xKey: 'period',
-      yKey: 'value',
+      yKey: 'totalAmount',
       yLabel: 'Order Value',
       valueFormat: 'currency',
     },
@@ -1125,7 +1155,7 @@ export const REPORT_CONFIGS = {
         ],
       },
       { type: 'boolean', key: 'mine', label: 'My Items Only' },
-      { type: 'search', key: 'Search', placeholder: 'Search doc no, requested by...' },
+      { type: 'search', key: 'Search', placeholder: 'Search ref no, title, pending with...' },
     ],
     columns: [
       { key: 'reference', label: 'Reference No', format: 'text', width: 140 },
@@ -1619,7 +1649,12 @@ export const REPORT_CONFIGS = {
       { key: 'status', label: 'Status', format: 'badge' },
       { key: 'durationMinutes', label: 'Duration (mins)', format: 'number', align: 'right', defaultVisible: false },
       { key: 'location', label: 'Location', format: 'text', defaultVisible: false },
-      { key: 'comments', label: 'Outcome / Comments', format: 'text' },
+      {
+        key: 'comments',
+        label: 'Outcome / Comments',
+        format: 'text',
+        formatValue: (v) => stripHtml(v),
+      },
     ],
   },
 
