@@ -1,8 +1,10 @@
 /**
- * OrdersProjectsTab.jsx — Confirmed Sales Orders Analytics.
+ * OrdersProjectsTab.jsx — Confirmed Sales Orders & Top Products Sold Analytics.
  *
  * Dynamically connects to:
  *   - reportService.getOrderBook (filtered to Confirmed orders)
+ *   - reportService.getProductSales
+ *   - orderConfirmationService.listOrderConfirmations
  */
 
 import { useNavigate } from 'react-router-dom';
@@ -17,6 +19,7 @@ import { formatDate } from '../../../../utils/dateUtils';
 export default function OrdersProjectsTab({
   orderBookData = [],
   latestConfirmedOrdersList = [],
+  productSalesData = [],
   fromDate,
   toDate,
   isLoading = false,
@@ -24,14 +27,15 @@ export default function OrdersProjectsTab({
 }) {
   const navigate = useNavigate();
 
-  const confirmedOrders = orderBookData.filter(
-    (order) => String(order.status || '').toLowerCase() === 'confirmed'
+  const orderSource = orderBookData.length > 0 ? orderBookData : latestConfirmedOrdersList;
+  const confirmedOrders = orderSource.filter(
+    (order) => String(order.orderStatus || order.status || '').toLowerCase() === 'confirmed'
   );
   const totalOrders = confirmedOrders.length;
   const totalBookedRevenue = confirmedOrders.reduce((acc, curr) => acc + (Number(curr.totalAmount) || 0), 0);
 
   // Monthly confirmed orders amount trend (Confirmed status only)
-  // Pre-seed every month in the selected filter range so 0-order months (e.g. first month of quarter) still appear
+  // Pre-seed every month in the selected filter range so 0-order months still appear
   const monthlyRevenueMap = {};
   if (fromDate && toDate) {
     const [startY, startM] = fromDate.split('-').map(Number);
@@ -85,6 +89,20 @@ export default function OrdersProjectsTab({
     })
     .slice(0, 5);
 
+  const topProducts = [...productSalesData]
+    .filter((p) => (Number(p.orderValue) || 0) > 0)
+    .sort((a, b) => (Number(b.orderValue) || 0) - (Number(a.orderValue) || 0))
+    .slice(0, 5);
+  const maxProductValue = topProducts.length > 0 ? Number(topProducts[0].orderValue) || 1 : 1;
+
+  const productReportLink = (() => {
+    const qp = new URLSearchParams();
+    if (fromDate) qp.set('FromDate', fromDate);
+    if (toDate) qp.set('ToDate', toDate);
+    const qs = qp.toString();
+    return qs ? `/reports/product-sales?${qs}` : '/reports/product-sales';
+  })();
+
   const confirmedOrdersLink = (() => {
     const qp = new URLSearchParams();
     if (fromDate) qp.set('fromDate', fromDate);
@@ -120,24 +138,72 @@ export default function OrdersProjectsTab({
         />
       </div>
 
-      {/* ── 2. Orders Confirmed Each Month ────────────────────────────────── */}
-      <ChartCard
-        title="Orders Confirmed Each Month"
-        subtitle="Value of confirmed orders, month by month (₹)"
-        actionText="All Orders"
-        actionLink={confirmedOrdersLink}
-        isLoading={isLoading}
-        error={error}
-        isEmpty={!isLoading && trendData.length === 0}
-        emptyTitle="No orders yet"
-        emptyDescription="No orders were confirmed in the selected period."
-      >
-        <RevenueTrendChart data={trendData} />
-      </ChartCard>
+      {/* ── 2. Orders Confirmed Each Month & Top Products Sold ──────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2">
+          <ChartCard
+            title="Orders Confirmed Each Month"
+            subtitle="Value of confirmed orders, month by month (₹)"
+            actionText="All Orders"
+            actionLink={confirmedOrdersLink}
+            isLoading={isLoading}
+            error={error}
+            isEmpty={!isLoading && trendData.length === 0}
+            emptyTitle="No orders yet"
+            emptyDescription="No orders were confirmed in the selected period."
+          >
+            <RevenueTrendChart data={trendData} />
+          </ChartCard>
+        </div>
+
+        <div className="lg:col-span-1">
+          <ChartCard
+            title="Top 5 Products Sold"
+            subtitle="By order value (₹)"
+            actionText="Full Report"
+            actionLink={productReportLink}
+            minHeight="min-h-0"
+            isLoading={isLoading}
+            error={error}
+            isEmpty={!isLoading && topProducts.length === 0}
+            emptyTitle="No product sales"
+            emptyDescription="No product order value recorded in this period."
+          >
+            <div className="space-y-3">
+              {topProducts.map((p, idx) => {
+                const val = Number(p.orderValue) || 0;
+                const widthPct = Math.max(4, Math.round((val / maxProductValue) * 100));
+                return (
+                  <div
+                    key={p.productCode || p.productName || idx}
+                    onClick={() => navigate(productReportLink)}
+                    className="cursor-pointer group"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs mb-1">
+                      <span className="font-medium text-heading truncate group-hover:text-primary transition-colors">
+                        {p.productName || p.productCode || 'Product'}
+                      </span>
+                      <span className="font-mono font-semibold text-heading shrink-0">
+                        {formatCompactINR(val)}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-surface overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#0076BA] transition-all duration-300"
+                        style={{ width: `${widthPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </ChartCard>
+        </div>
+      </div>
 
       {/* ── 3. Confirmed Orders Table ─────────────────────────────────────── */}
       <ChartCard
-        title="Latest Confirmed Orders"
+        title="Latest 5 Confirmed Orders"
         subtitle="Most recent confirmed orders with the client's PO number"
         actionText="All Sales Orders"
         actionLink="/sales-orders"

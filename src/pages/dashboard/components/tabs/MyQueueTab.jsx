@@ -254,52 +254,73 @@ export default function MyQueueTab({
                 No {statusFilter} items in your queue.
               </div>
             ) : (
-              <div className="divide-y divide-border/60 -my-1">
-                {previewItems.map((item, idx) => {
-                  const tier = getTaskTier(item);
-                  const meta = TIER_META[tier] || TIER_META[1];
-                  const rawDate = item.dueDate || item.showFromDate;
-                  const daysOver = tier === 0 ? getDaysOverdue(rawDate) : 0;
-                  const badgeText =
-                    tier === 0 && daysOver > 0 ? `${daysOver}d overdue` : meta.label;
-                  const desc = cleanDescription(item.description);
+              <div className="overflow-x-auto -mx-1">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-border text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                      <th className="py-2 px-2">Task</th>
+                      <th className="py-2 px-2">Type</th>
+                      <th className="py-2 px-2">Due Date</th>
+                      <th className="py-2 px-2">Status</th>
+                      <th className="py-2 px-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {previewItems.map((item, idx) => {
+                      const tier = getTaskTier(item);
+                      const meta = TIER_META[tier] || TIER_META[1];
+                      const rawDate = item.dueDate || item.showFromDate;
+                      const daysOver = tier === 0 ? getDaysOverdue(rawDate) : 0;
+                      const badgeText =
+                        tier === 0 && daysOver > 0 ? `${daysOver}d overdue` : meta.label;
+                      const desc = cleanDescription(item.description);
 
-                  return (
-                    <div
-                      key={item.id || idx}
-                      onClick={() =>
-                        navigate(item.actionUrl || '/my-queue', { state: { from: '/dashboard' } })
-                      }
-                      className="py-3 px-1.5 flex items-center justify-between gap-3 hover:bg-surface/50 rounded-lg transition-colors cursor-pointer group"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-semibold text-heading truncate">
-                            {item.title || desc || `Queue Item #${item.id}`}
-                          </span>
-                          <Badge variant={meta.variant} size="xs">
-                            {badgeText}
-                          </Badge>
-                          {item.itemType && (
-                            <Badge variant="role" size="xs">
-                              {item.itemType}
+                      return (
+                        <tr
+                          key={item.id || idx}
+                          onClick={() =>
+                            navigate(item.actionUrl || '/my-queue', { state: { from: '/dashboard' } })
+                          }
+                          className="hover:bg-surface/60 transition-colors cursor-pointer group"
+                        >
+                          <td className="py-2.5 px-2 max-w-[320px]">
+                            <div className="font-semibold text-heading truncate">
+                              {item.title || desc || `Queue Item #${item.id}`}
+                            </div>
+                            {desc && (
+                              <div className="text-[11px] text-text-muted truncate mt-0.5">
+                                {desc}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 whitespace-nowrap">
+                            {item.itemType ? (
+                              <Badge variant="role" size="xs">
+                                {item.itemType}
+                              </Badge>
+                            ) : (
+                              <span className="text-text-muted">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 whitespace-nowrap font-mono text-[11px] text-text-muted">
+                            {rawDate ? formatDate(rawDate) : '—'}
+                          </td>
+                          <td className="py-2.5 px-2 whitespace-nowrap">
+                            <Badge variant={meta.variant} size="xs">
+                              {badgeText}
                             </Badge>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 text-[11px] text-text-muted mt-0.5 truncate">
-                          {desc && <span className="truncate">{desc}</span>}
-                          {rawDate && (
-                            <span className="font-mono shrink-0">Due: {formatDate(rawDate)}</span>
-                          )}
-                        </div>
-                      </div>
-                      <IconChevronRight
-                        size={14}
-                        className="text-text-muted group-hover:text-primary transition-transform group-hover:translate-x-0.5 shrink-0"
-                      />
-                    </div>
-                  );
-                })}
+                          </td>
+                          <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                            <IconChevronRight
+                              size={14}
+                              className="inline-block text-text-muted group-hover:text-primary transition-transform group-hover:translate-x-0.5"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
 
