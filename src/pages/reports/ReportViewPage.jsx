@@ -59,8 +59,18 @@ function deriveColumnsFromData(rows = []) {
   });
 }
 
+const BACKEND_SEARCH_SLUGS = new Set([
+  'inquiry-register',
+  'lost-business',
+  'product-catalogue',
+  'client-business',
+  'client-directory',
+  'vendor-compliance',
+  'dormant-clients',
+]);
+
 export default function ReportViewPage() {
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
 
   const slug = pathname.split('/').filter(Boolean).pop() || '';
@@ -116,20 +126,75 @@ export default function ReportViewPage() {
       setError(null);
 
       try {
-        const queryParams = {
-          ...appliedFilters,
-          PageNumber: page,
-          PageSize: pageSize,
-        };
+        const baseParams = { ...appliedFilters };
 
         // Clean out empty string values
-        Object.keys(queryParams).forEach((k) => {
-          if (queryParams[k] === '' || queryParams[k] === null || queryParams[k] === undefined) {
-            delete queryParams[k];
+        Object.keys(baseParams).forEach((k) => {
+          if (baseParams[k] === '' || baseParams[k] === null || baseParams[k] === undefined) {
+            delete baseParams[k];
           }
         });
 
-        const res = await config.fetchFn(queryParams);
+        let res;
+        if (pageSize === 'ALL') {
+          const batchSize = 100;
+          const allRows = [];
+          let firstRes = null;
+          let expectedTotal = null;
+
+          for (let cur = 1; cur <= 50; cur += 1) {
+            const pageRes = await config.fetchFn({
+              ...baseParams,
+              PageNumber: cur,
+              PageSize: batchSize,
+            });
+            if (requestIdRef.current !== reqId) return;
+            if (!firstRes) firstRes = pageRes;
+
+            let rows = [];
+            if (Array.isArray(pageRes)) {
+              rows = pageRes;
+              expectedTotal = pageRes.length;
+            } else if (Array.isArray(pageRes?.items)) {
+              rows = pageRes.items;
+              expectedTotal = pageRes.totalCount ?? expectedTotal;
+            } else if (Array.isArray(pageRes?.items?.items)) {
+              rows = pageRes.items.items;
+              expectedTotal = pageRes.items.totalCount ?? expectedTotal;
+            } else if (Array.isArray(pageRes?.data)) {
+              rows = pageRes.data;
+              expectedTotal = pageRes.totalCount ?? expectedTotal;
+            } else {
+              break;
+            }
+
+            allRows.push(...rows);
+            if (rows.length < batchSize || (expectedTotal !== null && allRows.length >= expectedTotal)) {
+              break;
+            }
+          }
+
+          if (Array.isArray(firstRes)) {
+            res = allRows;
+          } else if (Array.isArray(firstRes?.items)) {
+            res = { ...firstRes, items: allRows, totalCount: allRows.length };
+          } else if (Array.isArray(firstRes?.items?.items)) {
+            res = {
+              ...firstRes,
+              items: { ...firstRes.items, items: allRows, totalCount: allRows.length },
+            };
+          } else if (Array.isArray(firstRes?.data)) {
+            res = { ...firstRes, data: allRows, totalCount: allRows.length };
+          } else {
+            res = firstRes;
+          }
+        } else {
+          res = await config.fetchFn({
+            ...baseParams,
+            PageNumber: page,
+            PageSize: pageSize,
+          });
+        }
         if (requestIdRef.current !== reqId) return;
         setReportState({ slug, data: res });
       } catch (err) {
@@ -146,19 +211,6 @@ export default function ReportViewPage() {
   );
 
   // Live filtering: automatically triggers whenever filterValues, pageNumber, or pageSize change (debounced)
-  // Sync initial filters from URL query params on report route / search change
-  useEffect(() => {
-    const params = new URLSearchParams(search);
-    const initial = {};
-    params.forEach((value, key) => {
-      if (value) initial[key] = value;
-    });
-    setFilterValues(initial);
-    setPageNumber(1);
-    setRawResponse(null);
-  }, [slug, search]);
-
-  // Live filtering: automatically triggers whenever filterValues or pageNumber change (debounced for smooth typing)
   useEffect(() => {
     if (config?.clientSidePagination && pageNumber > 1) return undefined;
     const timer = setTimeout(() => {
@@ -212,8 +264,18 @@ export default function ReportViewPage() {
       items = [];
     }
 
+    const searchTerm = String(filterValues?.Search || '').trim().toLowerCase();
+    if (searchTerm && !BACKEND_SEARCH_SLUGS.has(slug) && items.length > 0) {
+      items = items.filter((row) =>
+        Object.values(row || {}).some(
+          (val) => val !== null && val !== undefined && String(val).toLowerCase().includes(searchTerm)
+        )
+      );
+      total = items.length;
+    }
+
     return { tableData: items, totalCount: total, summaryData: summary };
-  }, [rawResponse, config, pageNumber, pageSize]);
+  }, [rawResponse, config, pageNumber, pageSize, filterValues?.Search, slug]);
 
   // Determine active columns (from config or derived)
   const columns = useMemo(() => {

@@ -4,7 +4,7 @@
  * Supports desktop tabular view and mobile card view.
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ChevronUp,
@@ -13,7 +13,6 @@ import {
   ChevronRight,
   SearchX,
   Eye,
-  Columns3,
   ExternalLink,
 } from 'lucide-react';
 import {
@@ -25,7 +24,6 @@ import {
   Button,
   EmptyState,
   Drawer,
-  Checkbox,
 } from '../ui';
 import { formatNumber } from '../../utils/format';
 import { formatDate, formatDateTime } from '../../utils/dateUtils';
@@ -307,50 +305,13 @@ export default function ReportTable({
   const [resizingCol, setResizingCol] = useState(null);
   const [viewRow, setViewRow] = useState(null);
 
-  const defaultHiddenSet = useMemo(
-    () => new Set(columns.filter((c) => c.defaultVisible === false).map((c) => c.key)),
-    [columns]
-  );
-
-  const [hiddenCols, setHiddenCols] = useState(() => defaultHiddenSet);
-  const [colMenuOpen, setColMenuOpen] = useState(false);
-  const colMenuRef = useRef(null);
-
-  useEffect(() => {
-    if (!colMenuOpen) return undefined;
-    const handleOutside = (e) => {
-      if (colMenuRef.current && !colMenuRef.current.contains(e.target)) {
-        setColMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [colMenuOpen]);
-
-  const toggleColumnVisibility = (colKey) => {
-    setHiddenCols((prev) => {
-      const next = new Set(prev);
-      if (next.has(colKey)) {
-        next.delete(colKey);
-      } else if (columns.length - next.size > 1) {
-        next.add(colKey);
-      }
-      return next;
-    });
-  };
-
-  // Filter visible columns and append Action column with View button if not present
-  const visibleColumns = useMemo(
-    () => columns.filter((c) => c.key === '__actions' || c.key === 'actions' || !hiddenCols.has(c.key)),
-    [columns, hiddenCols]
-  );
-
+  // Show all columns and append Action column with View button if not present
   const displayColumns = useMemo(() => {
-    const hasActionCol = visibleColumns.some((c) => c.key === '__actions' || c.key === 'actions');
-    if (hasActionCol) return visibleColumns;
+    const hasActionCol = columns.some((c) => c.key === '__actions' || c.key === 'actions');
+    if (hasActionCol) return columns;
 
     return [
-      ...visibleColumns,
+      ...columns,
       {
         key: '__actions',
         label: 'Action',
@@ -374,7 +335,7 @@ export default function ReportTable({
         ),
       },
     ];
-  }, [visibleColumns]);
+  }, [columns]);
 
   // Column drag-to-resize handler
   const handleResizeStart = (e, colKey) => {
@@ -544,60 +505,14 @@ export default function ReportTable({
   }, [data, sortConfig]);
 
   const effectiveTotal = totalCount > 0 ? totalCount : data.length;
-  const totalPages = Math.max(1, Math.ceil(effectiveTotal / pageSize));
-  const startRecord = effectiveTotal === 0 ? 0 : (pageNumber - 1) * pageSize + 1;
-  const endRecord = Math.min(pageNumber * pageSize, effectiveTotal);
+  const isAllRows = pageSize === 'ALL';
+  const numericPageSize = isAllRows ? Math.max(effectiveTotal, 1) : pageSize;
+  const totalPages = isAllRows ? 1 : Math.max(1, Math.ceil(effectiveTotal / numericPageSize));
+  const startRecord = effectiveTotal === 0 ? 0 : isAllRows ? 1 : (pageNumber - 1) * numericPageSize + 1;
+  const endRecord = isAllRows ? effectiveTotal : Math.min(pageNumber * numericPageSize, effectiveTotal);
 
   return (
     <div className={`space-y-3 ${className}`}>
-      {/* ── Table Toolbar: Column Visibility Toggle (Desktop) ── */}
-      {columns.length > 1 && (
-        <div className="hidden md:flex items-center justify-end">
-          <div className="relative" ref={colMenuRef}>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              onClick={() => setColMenuOpen((prev) => !prev)}
-              icon={<Columns3 size={13} />}
-            >
-              Columns ({visibleColumns.length}/{columns.length})
-            </Button>
-            {colMenuOpen && (
-              <div className="absolute right-0 mt-1.5 w-60 max-h-72 overflow-y-auto rounded-xl border border-border bg-card shadow-lg p-2 z-30 space-y-1">
-                <div className="flex items-center justify-between px-2 py-1 border-b border-border/60 mb-1">
-                  <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted">
-                    Visible Columns
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setHiddenCols(new Set(defaultHiddenSet))}
-                    className="text-2xs font-medium text-primary hover:underline"
-                  >
-                    Reset columns
-                  </button>
-                </div>
-                {columns.map((col) => {
-                  const isVisible = !hiddenCols.has(col.key);
-                  return (
-                    <label
-                      key={col.key}
-                      className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-surface/70 cursor-pointer text-xs text-heading"
-                    >
-                      <Checkbox
-                        checked={isVisible}
-                        onChange={() => toggleColumnVisibility(col.key)}
-                      />
-                      <span className="truncate">{col.label || col.key}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* ── DESKTOP VIEW (>= md): Full Data Table ── */}
       <div className="hidden md:block">
         <Card padding="none" className="overflow-hidden border border-border bg-bg shadow-2xs">
@@ -704,20 +619,11 @@ export default function ReportTable({
                 sortedData.map((row, rowIdx) => {
                   const enableTableContactLinks =
                     reportSlug === 'dormant-clients' || reportSlug === 'client-directory';
-                  const isOverdueRow =
-                    (reportSlug === 'pending-delivery' || reportSlug === 'pending-approvals') &&
-                    (row.isOverdue === true ||
-                      row.isOverdue === 'Overdue' ||
-                      (typeof row.daysLeft === 'number' && row.daysLeft < 0));
                   return (
                   <tr
                     key={row.id || rowIdx}
                     onClick={() => setViewRow(row)}
-                    className={`group/tr transition-colors cursor-pointer ${
-                      isOverdueRow
-                        ? 'bg-danger/5 hover:bg-danger/10'
-                        : 'hover:bg-surface/50'
-                    }`}
+                    className="group/tr transition-colors cursor-pointer hover:bg-surface/50"
                   >
                     {displayColumns.map((col, cIdx) => {
                       const currentWidth = columnWidths[col.key] || getDefaultColWidth(col);
@@ -734,11 +640,7 @@ export default function ReportTable({
                                 : 'text-left'
                           } ${
                             isStickyFirst
-                              ? `sticky left-0 z-10 border-r border-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)] ${
-                                  isOverdueRow
-                                    ? 'border-l-4 border-l-danger bg-red-50 dark:bg-red-950 group-hover/tr:bg-red-100/80 dark:group-hover/tr:bg-red-900/80'
-                                    : 'bg-bg group-hover/tr:bg-surface'
-                                }`
+                              ? 'sticky left-0 z-10 border-r border-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)] bg-bg group-hover/tr:bg-surface'
                               : ''
                           }`}
                         >
@@ -768,12 +670,12 @@ export default function ReportTable({
                     <select
                       aria-label="Rows per page"
                       value={pageSize}
-                      onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                      onChange={(e) => onPageSizeChange(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
                       className="rounded-md border border-border bg-card px-1.5 py-0.5 text-xs text-heading focus:outline-none focus:ring-1 focus:ring-primary"
                     >
-                      {[10, 20, 50, 100].map((sz) => (
+                      {[10, 20, 50, 100, 'ALL'].map((sz) => (
                         <option key={sz} value={sz}>
-                          {sz}
+                          {sz === 'ALL' ? 'All' : sz}
                         </option>
                       ))}
                     </select>
@@ -849,11 +751,11 @@ export default function ReportTable({
                 {columns.map((col) => (
                   <div
                     key={col.key}
-                    className="flex items-center justify-between text-xs py-1 border-b border-border/40 last:border-b-0"
+                    className="flex items-start justify-between gap-3 text-xs py-1 border-b border-border/40 last:border-b-0"
                   >
-                    <span className="text-text-muted font-medium">{col.label}</span>
-                    <span className="text-foreground font-semibold text-right">
-                      {renderCellValue(col, row, rowIdx)}
+                    <span className="text-text-muted font-medium shrink-0">{col.label}</span>
+                    <span className="text-foreground font-semibold text-right min-w-0 break-words">
+                      {renderCellValue(col, row, rowIdx, reportSlug === 'dormant-clients' || reportSlug === 'client-directory')}
                     </span>
                   </div>
                 ))}
@@ -880,10 +782,26 @@ export default function ReportTable({
 
         {/* Mobile Pagination */}
         {!isLoading && effectiveTotal > 0 && (
-          <div className="flex items-center justify-between text-xs text-text-muted px-1 pt-2">
-            <span>
-              Page {pageNumber} of {totalPages} ({effectiveTotal} records)
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted px-1 pt-2">
+            <div className="flex items-center gap-2">
+              <span>
+                Page {pageNumber} of {totalPages} ({effectiveTotal} records)
+              </span>
+              {onPageSizeChange && (
+                <select
+                  aria-label="Rows per page"
+                  value={pageSize}
+                  onChange={(e) => onPageSizeChange(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                  className="rounded-md border border-border bg-card px-1.5 py-0.5 text-xs text-heading focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  {[10, 20, 50, 100, 'ALL'].map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz === 'ALL' ? 'All' : sz}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="flex items-center gap-1">
               <Button
                 type="button"
