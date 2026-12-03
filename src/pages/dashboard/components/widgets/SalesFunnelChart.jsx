@@ -18,7 +18,7 @@ const STAGE_COLORS = [
   '#16A34A', // Emerald Green - Won Orders
 ];
 
-export default function SalesFunnelChart({ data = [], onStageClick }) {
+export default function SalesFunnelChart({ data = [], wonBreakdown = null, onStageClick }) {
   const [hoveredIndex, setHoveredIndex] = useState(null);
 
   if (!data || data.length === 0) {
@@ -161,18 +161,85 @@ export default function SalesFunnelChart({ data = [], onStageClick }) {
                   strokeOpacity={isHovered ? 0.95 : 0.45}
                 />
 
-                {/* Trapezoid Slice */}
-                <polygon
-                  points={points}
-                  fill={item.fillColor}
-                  stroke="var(--bg, #ffffff)"
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                  style={{
-                    filter: isHovered ? 'brightness(1.07)' : 'none',
-                    transition: 'filter 150ms ease',
-                  }}
-                />
+                {/* Trapezoid Slice (with horizontal split on Won Orders when wonBreakdown is provided) */}
+                {idx === rowCount - 1 &&
+                wonBreakdown &&
+                (wonBreakdown.fromInquiryCount > 0 || wonBreakdown.directCount > 0) ? (
+                  <g
+                    style={{
+                      filter: isHovered ? 'brightness(1.07)' : 'none',
+                      transition: 'filter 150ms ease',
+                    }}
+                  >
+                    <rect
+                      x={topLeft}
+                      y={yTop}
+                      width={topW}
+                      height={rowHeight / 2}
+                      fill="#16A34A"
+                      stroke="var(--bg, #ffffff)"
+                      strokeWidth="1.5"
+                    />
+                    <rect
+                      x={topLeft}
+                      y={midY}
+                      width={topW}
+                      height={rowHeight / 2}
+                      fill="#15803D"
+                      stroke="var(--bg, #ffffff)"
+                      strokeWidth="1.5"
+                    />
+                    {/* Right-side connector & split counts */}
+                    <line
+                      x1={topRight + 4}
+                      y1={yTop + rowHeight * 0.25}
+                      x2={topRight + 16}
+                      y2={yTop + rowHeight * 0.25}
+                      stroke="#16A34A"
+                      strokeWidth="1.2"
+                    />
+                    <text
+                      x={topRight + 20}
+                      y={yTop + rowHeight * 0.25 + 4}
+                      fill="#16A34A"
+                      fontSize="11"
+                      fontWeight="600"
+                      className="font-sans"
+                    >
+                      Inquiry: {wonBreakdown.fromInquiryCount}
+                    </text>
+                    <line
+                      x1={topRight + 4}
+                      y1={yTop + rowHeight * 0.75}
+                      x2={topRight + 16}
+                      y2={yTop + rowHeight * 0.75}
+                      stroke="#15803D"
+                      strokeWidth="1.2"
+                    />
+                    <text
+                      x={topRight + 20}
+                      y={yTop + rowHeight * 0.75 + 4}
+                      fill="#15803D"
+                      fontSize="11"
+                      fontWeight="600"
+                      className="font-sans"
+                    >
+                      Direct: {wonBreakdown.directCount}
+                    </text>
+                  </g>
+                ) : (
+                  <polygon
+                    points={points}
+                    fill={item.fillColor}
+                    stroke="var(--bg, #ffffff)"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    style={{
+                      filter: isHovered ? 'brightness(1.07)' : 'none',
+                      transition: 'filter 150ms ease',
+                    }}
+                  />
+                )}
               </g>
             );
           })}
@@ -207,6 +274,20 @@ export default function SalesFunnelChart({ data = [], onStageClick }) {
                 <span>Conversion:</span>
                 <strong className="text-success font-semibold">{hoveredItem.conversionPercent}%</strong>
               </div>
+              {wonBreakdown &&
+                (hoveredItem.stage.toLowerCase().includes('won') ||
+                  hoveredItem.stage.toLowerCase().includes('order')) && (
+                  <div className="pt-1 mt-1 border-t border-border/60 space-y-0.5 text-[11px]">
+                    <div className="flex justify-between gap-4">
+                      <span>From Inquiry:</span>
+                      <strong className="text-heading">{wonBreakdown.fromInquiryCount}</strong>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span>Direct Orders:</span>
+                      <strong className="text-heading">{wonBreakdown.directCount}</strong>
+                    </div>
+                  </div>
+                )}
             </div>
           </div>
         )}
