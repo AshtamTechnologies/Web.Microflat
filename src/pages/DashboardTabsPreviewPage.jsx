@@ -569,12 +569,12 @@ function OrdersTab() {
 
 function ClientsTab() {
   const rows = [
-    ['Reliance Industries', 31, 24, 9, '₹ 58.4 L', '29%'],
-    ['Larsen & Toubro', 26, 21, 8, '₹ 46.1 L', '31%'],
-    ['Tata Projects', 22, 17, 7, '₹ 38.7 L', '32%'],
-    ['Adani Enterprises', 19, 14, 5, '₹ 31.2 L', '26%'],
-    ['Thermax Ltd', 15, 11, 4, '₹ 24.9 L', '27%'],
-    ['Godrej & Boyce', 12, 8, 3, '₹ 17.3 L', '25%'],
+    ['Reliance Industries', 31, 24, 9, '₹ 58.4 L'],
+    ['Larsen & Toubro', 26, 21, 8, '₹ 46.1 L'],
+    ['Tata Projects', 22, 17, 7, '₹ 38.7 L'],
+    ['Adani Enterprises', 19, 14, 5, '₹ 31.2 L'],
+    ['Thermax Ltd', 15, 11, 4, '₹ 24.9 L'],
+    ['Godrej & Boyce', 12, 8, 3, '₹ 17.3 L'],
   ];
   const newClients = [{ m: 'Jun', v: 3 }, { m: 'Jul', v: 5 }, { m: 'Aug', v: 4 }, { m: 'Sep', v: 7 }, { m: 'Oct', v: 6 }, { m: 'Nov', v: 9 }];
   return (
@@ -595,9 +595,9 @@ function ClientsTab() {
         </Card>
       </div>
 
-      <Card title="Client-wise Business" subtitle="Inquiries, quotations, orders and win rate" action="Full report" bodyClass="p-0 overflow-x-auto">
-        <Table cols={['Client', 'Inquiries', 'Quotations', 'Orders', 'Order Value', 'Win %']} align={['', 'r', 'r', 'r', 'r', 'r']}
-          rows={rows.map((r) => [strong(r[0]), r[1], r[2], r[3], strong(r[4]), muted(r[5])])} />
+      <Card title="Client-wise Business" subtitle="Inquiries, quotations, orders and order value" action="Full report" bodyClass="p-0 overflow-x-auto">
+        <Table cols={['Client', 'Inquiries', 'Quotations', 'Orders', 'Order Value']} align={['', 'r', 'r', 'r', 'r']}
+          rows={rows.map((r) => [strong(r[0]), r[1], r[2], r[3], strong(r[4])])} />
       </Card>
       <DataSource apis="getClientBusiness, getClientSummary, getClientDirectory" />
     </div>

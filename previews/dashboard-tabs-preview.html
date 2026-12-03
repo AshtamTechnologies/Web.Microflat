@@ -595,12 +595,12 @@
 
     function renderClientsTab() {
       const rows = [
-        ['Reliance Industries', 31, 24, 9, '₹ 58.4 L', '29%'],
-        ['Larsen & Toubro', 26, 21, 8, '₹ 46.1 L', '31%'],
-        ['Tata Projects', 22, 17, 7, '₹ 38.7 L', '32%'],
-        ['Adani Enterprises', 19, 14, 5, '₹ 31.2 L', '26%'],
-        ['Thermax Ltd', 15, 11, 4, '₹ 24.9 L', '27%'],
-        ['Godrej & Boyce', 12, 8, 3, '₹ 17.3 L', '25%'],
+        ['Reliance Industries', 31, 24, 9, '₹ 58.4 L'],
+        ['Larsen & Toubro', 26, 21, 8, '₹ 46.1 L'],
+        ['Tata Projects', 22, 17, 7, '₹ 38.7 L'],
+        ['Adani Enterprises', 19, 14, 5, '₹ 31.2 L'],
+        ['Thermax Ltd', 15, 11, 4, '₹ 24.9 L'],
+        ['Godrej & Boyce', 12, 8, 3, '₹ 17.3 L'],
       ];
       const newClients = [{ m: 'Jun', v: 3 }, { m: 'Jul', v: 5 }, { m: 'Aug', v: 4 }, { m: 'Sep', v: 7 }, { m: 'Oct', v: 6 }, { m: 'Nov', v: 9 }];
       return `
@@ -614,9 +614,9 @@
           ${card('Top Clients by Order Value', 'Confirmed order value (₹ lakh)', 'Full report', rankBars(CLIENTS), 'span-2')}
           ${card('New Clients Added', 'Per month', 'View clients', columnSvgHtml(newClients))}
         </div>
-        ${card('Client-wise Business', 'Inquiries, quotations, orders and win rate', 'Full report', tableHtml(['Client', 'Inquiries', 'Quotations', 'Orders', 'Order Value', 'Win %'],
-          rows.map((r) => [`<span class="strong">${r[0]}</span>`, r[1], r[2], r[3], `<span class="strong">${r[4]}</span>`, `<span class="muted">${r[5]}</span>`]),
-          ['', 'r', 'r', 'r', 'r', 'r']), '', true)}
+        ${card('Client-wise Business', 'Inquiries, quotations, orders and order value', 'Full report', tableHtml(['Client', 'Inquiries', 'Quotations', 'Orders', 'Order Value'],
+          rows.map((r) => [`<span class="strong">${r[0]}</span>`, r[1], r[2], r[3], `<span class="strong">${r[4]}</span>`]),
+          ['', 'r', 'r', 'r', 'r']), '', true)}
         <p class="data-source"><span class="strong">Data source (dynamic build):</span> getClientBusiness, getClientSummary, getClientDirectory</p>`;
     }
 

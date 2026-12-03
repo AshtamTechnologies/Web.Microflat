@@ -84,6 +84,20 @@ export default function InquiriesPage() {
     setFromDate,
     toDate,
     setToDate,
+    pageNumber,
+    setPageNumber,
+    pageSize,
+    setPageSize,
+    totalCount,
+    totalPages,
+    kanbanInquiries,
+    kanbanPageNumber,
+    kanbanTotalCount,
+    kanbanTotalPages,
+    isKanbanLoading,
+    isKanbanLoadingMore,
+    fetchKanbanInquiries,
+    loadMoreKanban,
     resetFilters,
     changeInquiryStatus,
     fetchInquiries,
@@ -316,16 +330,26 @@ export default function InquiriesPage() {
     }
   }, [searchParams, viewMode]);
 
+  // Load 100 records per request when Kanban view is active or filters change
+  useEffect(() => {
+    if (viewMode === 'kanban') {
+      fetchKanbanInquiries(1);
+    }
+  }, [viewMode, fetchKanbanInquiries]);
+
   // Modals state
   const [assignModalInquiry, setAssignModalInquiry] = useState(null);
 
   // TanStack table state
   const [sorting, setSorting] = useState([]);
   const [columnSizing, setColumnSizing] = useState({});
-  const [pagination, setPagination] = useState({
-    pageIndex: 0,
-    pageSize: 10,
-  });
+  const pagination = useMemo(
+    () => ({
+      pageIndex: Math.max(0, (pageNumber || 1) - 1),
+      pageSize: pageSize || 20,
+    }),
+    [pageNumber, pageSize]
+  );
   const loading = isLoading;
 
   // Helper to resolve user names from user IDs
@@ -353,11 +377,6 @@ export default function InquiriesPage() {
     if (s) setStatusFilter(s);
     if (q) setSearch(q);
   }, [searchParams, setStatusFilter, setSearch]);
-
-  // Reset pagination on filter changes
-  useEffect(() => {
-    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-  }, [search, statusFilter, priorityFilter]);
 
   const getInquiryOverflowActions = useCallback(
     (inq) => {
@@ -593,7 +612,8 @@ export default function InquiriesPage() {
 
   const handleStageMove = useCallback(
     async (itemId, newStageId) => {
-      const targetInq = inquiries.find(
+      const sourceList = viewMode === 'kanban' ? kanbanInquiries : inquiries;
+      const targetInq = sourceList.find(
         (i) => String(i.id || i.InquiryId) === String(itemId)
       );
       if (!targetInq) return;
@@ -631,6 +651,8 @@ export default function InquiriesPage() {
     },
     [
       inquiries,
+      kanbanInquiries,
+      viewMode,
       resolveInquiryStage,
       handleStartDealConversion,
       changeInquiryStatus,
@@ -641,16 +663,24 @@ export default function InquiriesPage() {
   const table = useReactTable({
     data: inquiries,
     columns,
+    pageCount: totalPages || 1,
     state: {
       sorting,
       columnSizing,
       pagination,
     },
+    manualPagination: true,
     enableColumnResizing: true,
     columnResizeMode: 'onChange',
     onSortingChange: setSorting,
     onColumnSizingChange: setColumnSizing,
-    onPaginationChange: setPagination,
+    onPaginationChange: (updater) => {
+      const next = typeof updater === 'function' ? updater(pagination) : updater;
+      setPageNumber((next.pageIndex ?? 0) + 1);
+      if (next.pageSize && next.pageSize !== pageSize) {
+        setPageSize(next.pageSize);
+      }
+    },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
@@ -762,7 +792,7 @@ export default function InquiriesPage() {
           table={table}
           columns={columns}
           isLoading={loading}
-          totalCount={inquiries.length}
+          totalCount={totalCount}
           entityName="inquiries"
           emptyTitle="No inquiries found"
           emptyDescription={
@@ -901,28 +931,51 @@ export default function InquiriesPage() {
       ) : (
         /* ── Kanban Board View ── */
         <div className="space-y-3">
-          {hasActiveFilters && (
-            <div className="flex items-center justify-between text-xs text-text-muted px-1">
+          {(hasActiveFilters || kanbanTotalCount > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted px-1">
               <span>
-                Showing filtered inquiries across stages ({inquiries.length} total)
+                Showing <span className="font-semibold text-heading">{kanbanInquiries.length}</span> of{' '}
+                <span className="font-semibold text-heading">{kanbanTotalCount}</span> inquiries
+                {hasActiveFilters ? ' (filtered)' : ''}
               </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={resetFilters}
-                className="text-xs text-primary h-7 px-2"
-              >
-                Clear filters
-              </Button>
+              <div className="flex items-center gap-2">
+                {kanbanPageNumber < kanbanTotalPages && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={loadMoreKanban}
+                    disabled={isKanbanLoadingMore || isKanbanLoading}
+                    className="text-xs h-7 px-3"
+                  >
+                    {isKanbanLoadingMore ? 'Loading...' : `Load More (${Math.min(100, kanbanTotalCount - kanbanInquiries.length)} more)`}
+                  </Button>
+                )}
+                {hasActiveFilters && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={resetFilters}
+                    className="text-xs text-primary h-7 px-2"
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 
-          <KanbanBoard
-            columns={INQUIRY_STAGES}
-            items={inquiries}
-            getItemId={(item) => item.id || item.InquiryId}
-            getItemStatus={(item) => resolveInquiryStage(item)}
+          {isKanbanLoading && kanbanInquiries.length === 0 ? (
+            <div className="py-16 text-center text-xs text-text-muted">
+              Loading Kanban board...
+            </div>
+          ) : (
+            <KanbanBoard
+              columns={INQUIRY_STAGES}
+              items={kanbanInquiries}
+              getItemId={(item) => item.id || item.InquiryId}
+              getItemStatus={(item) => resolveInquiryStage(item)}
             onItemMove={(itemId, newStatusId) => {
               handleStageMove(itemId, newStatusId);
             }}
@@ -977,7 +1030,8 @@ export default function InquiriesPage() {
               );
             }}
             emptyColumnText="No inquiries in this stage"
-          />
+            />
+          )}
         </div>
       )}
 
