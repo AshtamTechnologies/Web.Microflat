@@ -7,7 +7,7 @@ import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 const RESERVED_KEYS = new Set(['page', 'pageSize', 'sortKey', 'sortDir']);
-const VALID_PAGE_SIZES = new Set([10, 20, 50, 100]);
+const VALID_PAGE_SIZES = new Set([10, 20, 50, 100, 'ALL']);
 
 export function useReportUrlState(defaultFilters = {}, defaultPageSize = 20) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -27,8 +27,13 @@ export function useReportUrlState(defaultFilters = {}, defaultPageSize = 20) {
     const rawPage = Number(searchParams.get('page'));
     const parsedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
 
-    const rawSize = Number(searchParams.get('pageSize'));
-    const parsedSize = VALID_PAGE_SIZES.has(rawSize) ? rawSize : defaultPageSize;
+    const rawSizeParam = searchParams.get('pageSize');
+    const parsedSize =
+      rawSizeParam === 'ALL'
+        ? 'ALL'
+        : VALID_PAGE_SIZES.has(Number(rawSizeParam))
+          ? Number(rawSizeParam)
+          : defaultPageSize;
 
     const sortKey = searchParams.get('sortKey') || null;
     const rawDir = searchParams.get('sortDir');
@@ -129,13 +134,13 @@ export function useReportUrlState(defaultFilters = {}, defaultPageSize = 20) {
 
   const setSize = useCallback(
     (newSize) => {
-      const sizeNum = Number(newSize);
+      const normalized = newSize === 'ALL' ? 'ALL' : Number(newSize);
       updateParams((next) => {
         next.delete('page');
-        if (!VALID_PAGE_SIZES.has(sizeNum) || sizeNum === defaultPageSize) {
+        if (!VALID_PAGE_SIZES.has(normalized) || normalized === defaultPageSize) {
           next.delete('pageSize');
         } else {
-          next.set('pageSize', String(sizeNum));
+          next.set('pageSize', String(normalized));
         }
       });
     },

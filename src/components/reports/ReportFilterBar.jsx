@@ -12,7 +12,6 @@ import {
   Input,
   SearchableSelect,
   DatePicker,
-  Checkbox,
 } from '../ui';
 import { formatDate } from '../../utils/dateUtils';
 import { useReportMasters } from './useReportMasters';
@@ -145,7 +144,8 @@ export default function ReportFilterBar({
 
       const title = filter.label || key;
       if (filter.type === 'checkbox' || filter.type === 'boolean') {
-        chips.push({ id: key, keys: [key], label: `${title}: Yes` });
+        const isTrue = rawVal === true || String(rawVal) === 'true';
+        chips.push({ id: key, keys: [key], label: `${title}: ${isTrue ? 'Yes' : 'No'}` });
         return;
       }
 
@@ -342,13 +342,34 @@ export default function ReportFilterBar({
 
           if (type === 'checkbox' || type === 'boolean') {
             const key = filter.key;
+            const currentVal =
+              values[key] === true
+                ? 'true'
+                : values[key] === false
+                  ? ''
+                  : (values[key] ?? '');
             return (
-              <div key={key || index} className="flex items-center gap-2 h-9 pt-2 sm:pt-0">
-                <Checkbox
+              <div key={key || index} className="w-full sm:w-40 min-w-[140px]">
+                {filter.label && (
+                  <label htmlFor={`filter-${key}`} className="block text-2xs font-semibold text-text-muted mb-1">
+                    {filter.label}
+                  </label>
+                )}
+                <SearchableSelect
                   id={`filter-${key}`}
-                  label={filter.label || key}
-                  checked={Boolean(values[key])}
-                  onChange={(e) => onChange?.(key, e.target.checked)}
+                  size="sm"
+                  placeholder={`All (${filter.label || key})`}
+                  searchPlaceholder={`Search ${filter.label || 'options'}...`}
+                  options={[
+                    { value: '', label: 'All' },
+                    { value: 'true', label: 'Yes' },
+                    { value: 'false', label: 'No' },
+                  ]}
+                  value={currentVal}
+                  onChange={(e) => {
+                    const val = e?.target?.value !== undefined ? e.target.value : e;
+                    onChange?.(key, val);
+                  }}
                 />
               </div>
             );
@@ -411,32 +432,24 @@ export default function ReportFilterBar({
             const key = filter.key;
             const currentVal = values[key] ?? filter.defaultValue ?? '';
             return (
-              <div key={key || index} className="flex flex-col gap-1 w-full sm:w-auto">
+              <div key={key || index} className="w-full sm:w-44 min-w-[150px]">
                 {filter.label && (
-                  <span className="block text-2xs font-semibold text-text-muted">
+                  <label htmlFor={`filter-${key}`} className="block text-2xs font-semibold text-text-muted mb-1">
                     {filter.label}
-                  </span>
+                  </label>
                 )}
-                <div className="inline-flex flex-wrap items-center rounded-lg border border-border bg-surface p-0.5 gap-0.5">
-                  {(filter.options || []).map((opt) => {
-                    const isActive = String(currentVal) === String(opt.value);
-                    return (
-                      <button
-                        key={String(opt.value)}
-                        type="button"
-                        disabled={isLoading}
-                        onClick={() => onChange?.(key, opt.value)}
-                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          isActive
-                            ? 'bg-primary text-white shadow-2xs'
-                            : 'text-text-muted hover:text-heading hover:bg-card'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SearchableSelect
+                  id={`filter-${key}`}
+                  size="sm"
+                  placeholder={filter.placeholder || filter.label || 'Select...'}
+                  searchPlaceholder={`Search ${filter.label || 'options'}...`}
+                  options={filter.options || []}
+                  value={currentVal}
+                  onChange={(e) => {
+                    const val = e?.target?.value !== undefined ? e.target.value : e;
+                    onChange?.(key, val);
+                  }}
+                />
               </div>
             );
           }

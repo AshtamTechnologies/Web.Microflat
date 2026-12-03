@@ -88,9 +88,10 @@ const SOURCE_LOADERS = {
     const items = await fetchAllPages(({ pageNumber, pageSize }) =>
       userService.getUsers({ isActive: true, pageNumber, pageSize })
     );
-    return mapOptions(items, ALL_LABELS.users, (u) =>
-      u.fullName || u.name || u.userName || u.username || `User ${u.id}`
-    );
+    return mapOptions(items, ALL_LABELS.users, (u) => {
+      const full = [u.firstName, u.lastName].filter(Boolean).join(' ').trim();
+      return u.fullName || u.name || full || u.userName || u.username || u.email || `User ${u.id}`;
+    });
   },
   clients: async () => {
     const items = await fetchAllPages(({ pageNumber, pageSize }) =>

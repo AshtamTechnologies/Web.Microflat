@@ -5,7 +5,6 @@
  * Stacks vertically on mobile and displays horizontally on desktop.
  */
 
-import React from 'react';
 import { Card } from '../ui';
 import { formatNumber } from '../../utils/format';
 
@@ -50,7 +49,6 @@ export function resolveCardDisplay(item) {
   if (hasValue) {
     const isCurrency =
       item.format === 'currency' ||
-      (hasCount && item.format !== 'number' && item.format !== 'percent') ||
       /value|revenue|amount|total|sales|cost|orders/i.test(item.label || '');
 
     const formattedVal = isCurrency
@@ -97,12 +95,14 @@ export default function ReportSummaryCards({
   className = '',
 }) {
   if (isLoading) {
-    const skeletonCount = summary?.length > 0 ? summary.length : 4;
+    const skeletonCount = summary?.length > 0 ? Math.min(summary.length, 6) : 4;
     return (
-      <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-flow-col lg:auto-cols-fr gap-3 ${className}`}>
-        {Array.from({ length: skeletonCount }).map((_, i) => (
-          <div key={i} className="h-20 bg-muted/40 animate-pulse rounded-lg border border-border/50" />
-        ))}
+      <div className={`overflow-x-auto pb-1 ${className}`}>
+        <div className="flex items-stretch gap-3 min-w-full">
+          {Array.from({ length: skeletonCount }).map((_, i) => (
+            <div key={i} className="flex-1 min-w-[200px] h-20 bg-muted/40 animate-pulse rounded-lg border border-border/50" />
+          ))}
+        </div>
       </div>
     );
   }
@@ -115,8 +115,9 @@ export default function ReportSummaryCards({
   const currentFilterVal = filterKey ? activeFilters?.[filterKey] : undefined;
 
   return (
-    <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-flow-col lg:auto-cols-fr gap-3 ${className}`}>
-      {summary.map((item, idx) => {
+    <div className={`overflow-x-auto pb-1 ${className}`}>
+      <div className="flex items-stretch gap-3 min-w-full">
+        {summary.map((item, idx) => {
         const Icon = item.icon;
         const display = resolveCardDisplay(item);
         const targetVal = summaryFilter ? resolveFilterValue(item, summaryFilter) : null;
@@ -168,7 +169,7 @@ export default function ReportSummaryCards({
               key={idx}
               type="button"
               onClick={() => onCardFilterToggle(filterKey, isActive ? '' : targetVal)}
-              className={`flex items-center gap-3 rounded-xl border p-3 shadow-2xs transition-all cursor-pointer text-left ${
+              className={`flex-1 min-w-[200px] sm:min-w-[210px] flex items-center gap-3 rounded-xl border p-3 shadow-2xs transition-all cursor-pointer text-left ${
                 isActive
                   ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
                   : 'border-border bg-card hover:border-primary/40 hover:bg-surface/40'
@@ -183,12 +184,13 @@ export default function ReportSummaryCards({
           <Card
             key={idx}
             padding="sm"
-            className="flex items-center gap-3 border border-border bg-card shadow-2xs hover:border-border/80 transition-colors"
+            className="flex-1 min-w-[200px] sm:min-w-[210px] flex items-center gap-3 border border-border bg-card shadow-2xs hover:border-border/80 transition-colors"
           >
             {cardBody}
           </Card>
         );
       })}
+      </div>
     </div>
   );
 }
