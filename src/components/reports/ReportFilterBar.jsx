@@ -4,7 +4,7 @@
  * Renders filter controls dynamically based on the configuration array.
  */
 
-import { useMemo } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { Search, RotateCcw, X } from 'lucide-react';
 import {
   Card,
@@ -76,6 +76,58 @@ function getPeriodPresets() {
     { label: 'This FY', from: thisFyStart, to: thisFyEnd },
     { label: 'Last FY', from: lastFyStart, to: lastFyEnd },
   ];
+}
+
+function DebouncedNumberInput({ id, min, max, placeholder, value, onCommit }) {
+  const [draft, setDraft] = useState(value ?? '');
+  const timerRef = useRef(null);
+  const prevValueRef = useRef(value);
+
+  useEffect(() => {
+    if (prevValueRef.current !== value) {
+      prevValueRef.current = value;
+      setDraft(value ?? '');
+    }
+  }, [value]);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const handleChange = (e) => {
+    const next = e.target.value;
+    setDraft(next);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      prevValueRef.current = next;
+      onCommit?.(next);
+    }, 400);
+  };
+
+  const handleBlur = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (String(draft) !== String(value ?? '')) {
+      prevValueRef.current = draft;
+      onCommit?.(draft);
+    }
+  };
+
+  return (
+    <Input
+      id={id}
+      type="number"
+      size="sm"
+      min={min}
+      max={max}
+      placeholder={placeholder}
+      value={draft}
+      onChange={handleChange}
+      onBlur={handleBlur}
+    />
+  );
 }
 
 export default function ReportFilterBar({
@@ -384,15 +436,13 @@ export default function ReportFilterBar({
                     {filter.label}
                   </label>
                 )}
-                <Input
+                <DebouncedNumberInput
                   id={`filter-${key}`}
-                  type="number"
-                  size="sm"
                   min={filter.min}
                   max={filter.max}
                   placeholder={filter.placeholder || filter.label || 'Enter number'}
                   value={values[key] ?? ''}
-                  onChange={(e) => onChange?.(key, e.target.value)}
+                  onCommit={(val) => onChange?.(key, val)}
                 />
               </div>
             );

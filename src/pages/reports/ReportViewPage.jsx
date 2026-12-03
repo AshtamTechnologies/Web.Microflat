@@ -297,15 +297,21 @@ export default function ReportViewPage() {
   }, [config, columns, slug]);
 
   // Fetch full dataset for export (all pages, max 100 per request)
-  const handleExportAll = useCallback(async () => {
+  const handleExportAll = useCallback(async (customFilters = null, scope = 'all') => {
     if (!config?.fetchFn) return tableData;
+    if (scope === 'current') return tableData;
 
-    // If current tableData already contains all records, no extra request needed
-    if (totalCount <= tableData.length && tableData.length > 0) {
+    const activeExportFilters = customFilters || filterValues;
+    const isSameFilters =
+      customFilters === null ||
+      JSON.stringify(activeExportFilters) === JSON.stringify(filterValues);
+
+    // If current tableData already contains all records for the same filters, no extra request needed
+    if (isSameFilters && totalCount <= tableData.length && tableData.length > 0) {
       return tableData;
     }
 
-    const baseParams = { ...filterValues };
+    const baseParams = { ...activeExportFilters };
     Object.keys(baseParams).forEach((k) => {
       if (baseParams[k] === '' || baseParams[k] === null || baseParams[k] === undefined) {
         delete baseParams[k];
@@ -336,14 +342,23 @@ export default function ReportViewPage() {
       const pageRows = extractItems(res);
       if (pageRows.length === 0) break;
       allRows.push(...pageRows);
-      if (pageRows.length < exportPageSize || (totalCount > 0 && allRows.length >= totalCount)) {
+      if (pageRows.length < exportPageSize) {
         break;
       }
       currentPage += 1;
     }
 
-    return allRows.length > 0 ? allRows : tableData;
-  }, [config, filterValues, tableData, totalCount]);
+    const searchTerm = String(activeExportFilters?.Search || '').trim().toLowerCase();
+    if (searchTerm && !BACKEND_SEARCH_SLUGS.has(slug) && allRows.length > 0) {
+      return allRows.filter((row) =>
+        Object.values(row || {}).some(
+          (val) => val !== null && val !== undefined && String(val).toLowerCase().includes(searchTerm)
+        )
+      );
+    }
+
+    return allRows;
+  }, [config, filterValues, tableData, totalCount, slug]);
 
   return (
     <div className="w-full space-y-6 pb-12">
@@ -391,6 +406,9 @@ export default function ReportViewPage() {
           columns={exportColumns}
           filename={`${slug}-report`}
           reportSlug={slug}
+          reportTitle={reportTitle}
+          filters={config?.filters || []}
+          filterValues={filterValues}
           includeExtraFields={false}
           disabled={isLoading || tableData.length === 0}
           onExportAll={handleExportAll}
