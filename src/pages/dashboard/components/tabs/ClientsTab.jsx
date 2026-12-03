@@ -242,7 +242,7 @@ export default function ClientsTab({
       {/* ── 3. Client-wise Business Table ─────────────────────────────────── */}
       <ChartCard
         title="Client-wise Business Breakdown"
-        subtitle="Inquiries, quotations, orders and win rate per client"
+        subtitle="Inquiries, quotations, orders and order value per client"
         actionText="Full Report"
         actionLink={reportLink}
         minHeight="min-h-0"
@@ -261,7 +261,6 @@ export default function ClientsTab({
                 <th className="py-2.5 px-3 text-right">Quotations</th>
                 <th className="py-2.5 px-3 text-right">Orders</th>
                 <th className="py-2.5 px-3 text-right">Order Value</th>
-                <th className="py-2.5 px-3 text-right">Win %</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -285,11 +284,6 @@ export default function ClientsTab({
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono font-medium text-heading">
                     {formatFullINR(client.orderValue || 0)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono text-text-muted">
-                    {client.winPercent !== undefined && client.winPercent !== null
-                      ? `${Number(client.winPercent).toFixed(0)}%`
-                      : '—'}
                   </td>
                 </tr>
               ))}

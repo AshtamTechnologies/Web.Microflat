@@ -35,6 +35,14 @@ export function useInquiries(usersList = []) {
   const [isLoading, setIsLoading] = useState(!isMockApi);
   const [error, setError] = useState(null);
 
+  // Kanban-specific state (100 records per request + Load More append)
+  const [kanbanInquiries, setKanbanInquiries] = useState([]);
+  const [kanbanPageNumber, setKanbanPageNumber] = useState(1);
+  const [kanbanTotalCount, setKanbanTotalCount] = useState(0);
+  const [kanbanTotalPages, setKanbanTotalPages] = useState(1);
+  const [isKanbanLoading, setIsKanbanLoading] = useState(false);
+  const [isKanbanLoadingMore, setIsKanbanLoadingMore] = useState(false);
+
   // Lookups: Sources, Priority Levels, Document Types, and Statuses
   const [sources, setSources] = useState([]);
   const [priorityLevels, setPriorityLevels] = useState([]);
@@ -90,36 +98,54 @@ export function useInquiries(usersList = []) {
     };
   }, []);
 
+  /* ── Shared filter query builder for List & Kanban ── */
+  const buildFilterQuery = useCallback(() => {
+    const params = {
+      search: debouncedSearch.trim() || undefined,
+      status: statusFilter !== 'ALL' ? statusFilter : undefined,
+      fromDate: fromDate || undefined,
+      toDate: toDate || undefined,
+    };
+
+    if (priorityFilter !== 'ALL') {
+      const pLevel = priorityLevels.find(
+        (p) => String(p.id) === String(priorityFilter) || p.priorityName?.toLowerCase() === priorityFilter.toLowerCase()
+      );
+      if (pLevel) {
+        params.priorityLevelId = pLevel.id;
+      }
+    }
+
+    if (regionFilter !== 'ALL') {
+      params.regionId = regionFilter;
+    }
+
+    if (assignedToFilter !== 'ALL') {
+      params.assignedToUserId = assignedToFilter;
+    }
+
+    return params;
+  }, [
+    debouncedSearch,
+    statusFilter,
+    priorityFilter,
+    regionFilter,
+    assignedToFilter,
+    fromDate,
+    toDate,
+    priorityLevels,
+  ]);
+
   /* ── Fetch Inquiries from Service ── */
   const fetchInquiries = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
       const params = {
-        search: debouncedSearch.trim() || undefined,
-        status: statusFilter !== 'ALL' ? statusFilter : undefined,
-        fromDate: fromDate || undefined,
-        toDate: toDate || undefined,
+        ...buildFilterQuery(),
         pageNumber,
         pageSize,
       };
-
-      if (priorityFilter !== 'ALL') {
-        const pLevel = priorityLevels.find(
-          (p) => String(p.id) === String(priorityFilter) || p.priorityName?.toLowerCase() === priorityFilter.toLowerCase()
-        );
-        if (pLevel) {
-          params.priorityLevelId = pLevel.id;
-        }
-      }
-
-      if (regionFilter !== 'ALL') {
-        params.regionId = regionFilter;
-      }
-
-      if (assignedToFilter !== 'ALL') {
-        params.assignedToUserId = assignedToFilter;
-      }
 
       const res = await inquiryService.listInquiries(params);
       if (res && Array.isArray(res.items)) {
@@ -144,23 +170,78 @@ export function useInquiries(usersList = []) {
     } finally {
       setIsLoading(false);
     }
-  }, [
-    debouncedSearch,
-    statusFilter,
-    priorityFilter,
-    regionFilter,
-    assignedToFilter,
-    fromDate,
-    toDate,
-    pageNumber,
-    pageSize,
-    priorityLevels,
-  ]);
+  }, [buildFilterQuery, pageNumber, pageSize]);
+
+  /* ── Fetch Kanban Inquiries (100 per page, supports Load More append) ── */
+  const fetchKanbanInquiries = useCallback(
+    async (targetPage = 1, { append = false } = {}) => {
+      if (append) {
+        setIsKanbanLoadingMore(true);
+      } else {
+        setIsKanbanLoading(true);
+      }
+      try {
+        const res = await inquiryService.listInquiries({
+          ...buildFilterQuery(),
+          pageNumber: targetPage,
+          pageSize: 100,
+        });
+
+        const incomingItems = Array.isArray(res?.items)
+          ? res.items
+          : Array.isArray(res)
+            ? res
+            : [];
+        const resolvedTotal = res?.totalCount ?? incomingItems.length;
+        const resolvedPages = res?.totalPages ?? Math.max(1, Math.ceil(resolvedTotal / 100));
+
+        setKanbanPageNumber(targetPage);
+        setKanbanTotalCount(resolvedTotal);
+        setKanbanTotalPages(resolvedPages);
+
+        if (append) {
+          setKanbanInquiries((prev) => {
+            const seen = new Set(prev.map((it) => String(it.id || it.InquiryId)));
+            const uniqueNew = incomingItems.filter((it) => !seen.has(String(it.id || it.InquiryId)));
+            return [...prev, ...uniqueNew];
+          });
+        } else {
+          setKanbanInquiries(incomingItems);
+        }
+      } catch (err) {
+        console.error('Failed to fetch kanban inquiries:', err);
+        if (!append) {
+          setKanbanInquiries([]);
+          setKanbanTotalCount(0);
+          setKanbanTotalPages(1);
+        }
+        toast.error(err?.message || 'Failed to load Kanban inquiries.');
+      } finally {
+        if (append) {
+          setIsKanbanLoadingMore(false);
+        } else {
+          setIsKanbanLoading(false);
+        }
+      }
+    },
+    [buildFilterQuery]
+  );
+
+  const loadMoreKanban = useCallback(async () => {
+    if (isKanbanLoading || isKanbanLoadingMore) return;
+    if (kanbanPageNumber >= kanbanTotalPages) return;
+    await fetchKanbanInquiries(kanbanPageNumber + 1, { append: true });
+  }, [isKanbanLoading, isKanbanLoadingMore, kanbanPageNumber, kanbanTotalPages, fetchKanbanInquiries]);
 
   /* Trigger fetch when query parameters change */
   useEffect(() => {
     fetchInquiries();
   }, [fetchInquiries]);
+
+  /* Reset to page 1 when filters or search change */
+  useEffect(() => {
+    setPageNumber(1);
+  }, [debouncedSearch, statusFilter, priorityFilter, regionFilter, assignedToFilter, fromDate, toDate]);
 
   /* ── Filtered inquiries list (client-side fallback / local filtering) ── */
   const filteredInquiries = useMemo(() => {
@@ -290,6 +371,13 @@ export function useInquiries(usersList = []) {
           comment: remarks?.trim() || null,
         });
         toast.success(`Inquiry assigned to ${newUserName}`);
+        setKanbanInquiries((prev) =>
+          prev.map((item) =>
+            String(item.id || item.InquiryId) === String(id)
+              ? { ...item, AssignedTo: newUserId, assignedToUserId: newUserId, assignedToUserName: newUserName }
+              : item
+          )
+        );
         await fetchInquiries();
         return { ok: true };
       } catch (err) {
@@ -311,6 +399,13 @@ export function useInquiries(usersList = []) {
           comment: remarks?.trim() || null,
         });
         toast.success(`Inquiry status updated to ${newStatusId}`);
+        setKanbanInquiries((prev) =>
+          prev.map((item) =>
+            String(item.id || item.InquiryId) === String(id)
+              ? { ...item, status: newStatusId, StatusId: newStatusId }
+              : item
+          )
+        );
         await fetchInquiries();
         return { ok: true };
       } catch (err) {
@@ -347,6 +442,8 @@ export function useInquiries(usersList = []) {
       try {
         await inquiryService.toggleInquiryActive(id, false);
         toast.success('Inquiry deactivated successfully.');
+        setKanbanInquiries((prev) => prev.filter((item) => String(item.id || item.InquiryId) !== String(id)));
+        setKanbanTotalCount((prev) => Math.max(0, prev - 1));
         await fetchInquiries();
       } catch (err) {
         console.error('Failed to deactivate inquiry:', err);
@@ -380,6 +477,14 @@ export function useInquiries(usersList = []) {
     setPageSize,
     totalCount,
     totalPages,
+    kanbanInquiries,
+    kanbanPageNumber,
+    kanbanTotalCount,
+    kanbanTotalPages,
+    isKanbanLoading,
+    isKanbanLoadingMore,
+    fetchKanbanInquiries,
+    loadMoreKanban,
     isLoading,
     error,
     sources,
