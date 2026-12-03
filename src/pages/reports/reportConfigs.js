@@ -46,6 +46,36 @@ function stripHtml(value) {
   return text || '—';
 }
 
+function formatHoursDuration(value) {
+  const num = numberValue(value);
+  if (num === undefined || num < 0) return '—';
+  const totalMinutes = Math.round(num * 60);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return `${mins}m`;
+}
+
+function formatCombinedAddress(row, cityVal) {
+  return (
+    [
+      row?.address,
+      row?.address1,
+      row?.address2,
+      row?.addressLine1,
+      row?.addressLine2,
+      cityVal ?? row?.city,
+      row?.state,
+      row?.country || row?.countryName,
+      row?.zipCode || row?.pincode || row?.pinCode || row?.postalCode,
+    ]
+      .filter(Boolean)
+      .join(', ') || '—'
+  );
+}
+
 async function enhanceInquiryRegister(params) {
   const response = await reportService.getInquiryRegister(params);
   return mapReportResponse(response, (row) => {
@@ -123,7 +153,7 @@ async function enhanceOrderBook(params) {
           0,
           Math.floor(
             (new Date(orderDate).getTime() - new Date(poDate).getTime()) /
-              (1000 * 60 * 60 * 24)
+            (1000 * 60 * 60 * 24)
           )
         )
         : undefined;
@@ -244,6 +274,8 @@ async function enhanceSalesFunnel(params) {
   return mappedStages;
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 async function fetchMonthlyMis(params) {
   const response = await reportService.getMonthlyMis(params);
   const months = Array.isArray(response?.months)
@@ -251,15 +283,23 @@ async function fetchMonthlyMis(params) {
     : Array.isArray(response)
       ? response
       : [];
-  const mappedMonths = months.map((m) => ({
-    ...m,
-    periodLabel: m.period
-      ? new Date(`${m.period}-01T00:00:00`).toLocaleDateString('en-US', {
+  const mappedMonths = months.map((m) => {
+    const monthNum = Number(m.month);
+    const monthName =
+      Number.isInteger(monthNum) && monthNum >= 1 && monthNum <= 12
+        ? SHORT_MONTHS[monthNum - 1]
+        : m.month;
+    return {
+      ...m,
+      month: monthName,
+      periodLabel: m.period
+        ? new Date(`${m.period}-01T00:00:00`).toLocaleDateString('en-US', {
           month: 'short',
           year: 'numeric',
         })
-      : m.period,
-  }));
+        : m.period,
+    };
+  });
 
   if (!Array.isArray(response) && Array.isArray(response?.months)) {
     return { ...response, months: mappedMonths };
@@ -968,7 +1008,6 @@ export const REPORT_CONFIGS = {
       { type: 'financialYear', key: 'FinancialYearId', label: 'Financial Year' },
       { type: 'month', key: 'Month', label: 'Month' },
       { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
-      { type: 'number', key: 'inactiveForMonths', label: 'Inactive (Months)', min: 0, placeholder: 'e.g. 6' },
       { type: 'search', key: 'Search', placeholder: 'Search client code, name...' },
     ],
     columns: [
@@ -982,7 +1021,7 @@ export const REPORT_CONFIGS = {
       { key: 'orderValue', label: 'Lifetime Revenue', format: 'currency', align: 'right', width: 145 },
       { key: 'lastOrderDate', label: 'Last Order Date', format: 'date', width: 125 },
       { key: 'monthsInactive', label: 'Months Inactive', format: 'number', align: 'right', width: 125, defaultVisible: false },
-      { key: 'clientGrade', label: 'Client Grade', format: 'badge', width: 115 },
+      { key: 'clientGrade', label: 'Client Grade', format: 'badge', align: 'center', width: 115 },
     ],
     exportColumns: [
       { key: 'clientCode', label: 'Client Code' },
@@ -1139,6 +1178,7 @@ export const REPORT_CONFIGS = {
     title: 'Pending Approvals',
     subtitle: 'Pending approval requests and work-queue items with who holds them and days pending.',
     fetchFn: reportService.getPendingApprovals,
+    hideSummaryCards: true,
     filters: [
       { type: 'master', key: 'moduleId', source: 'modules', label: 'Module' },
       { type: 'master', key: 'userId', source: 'users', label: 'Pending With User' },
@@ -1154,7 +1194,6 @@ export const REPORT_CONFIGS = {
           { value: 'WorkQueue', label: 'Work Queue' },
         ],
       },
-      { type: 'boolean', key: 'mine', label: 'My Items Only' },
       { type: 'search', key: 'Search', placeholder: 'Search ref no, title, pending with...' },
     ],
     columns: [
@@ -1191,7 +1230,7 @@ export const REPORT_CONFIGS = {
   },
 
   'approval-history': {
-    title: 'Approval History & Turnaround',
+    title: 'Approval History',
     subtitle: 'Approved / rejected requests with approver, delegation, comments, and turnaround hours.',
     fetchFn: reportService.getApprovalHistory,
     filters: [
@@ -1210,7 +1249,6 @@ export const REPORT_CONFIGS = {
           { value: 4, label: 'Rejected' },
         ],
       },
-      { type: 'boolean', key: 'isAutoApproved', label: 'Auto Approved Only' },
       { type: 'search', key: 'Search', placeholder: 'Search doc no, approver...' },
     ],
     columns: [
@@ -1230,13 +1268,13 @@ export const REPORT_CONFIGS = {
         formatValue: (val) => ApprovalStatusLabel[val] || val,
       },
       {
-        key: 'isAutoApproved',
-        label: 'Auto Approved',
-        format: 'badge',
-        defaultVisible: false,
-        formatValue: (val) => (val ? 'Yes' : 'No'),
+        key: 'hoursTaken',
+        label: 'Time Taken',
+        format: 'text',
+        align: 'right',
+        width: 120,
+        formatValue: (val) => formatHoursDuration(val),
       },
-      { key: 'hoursTaken', label: 'Hours Taken', format: 'number', align: 'right', width: 120 },
       { key: 'comments', label: 'Comments', format: 'text' },
       {
         key: 'isDocumentVerified',
@@ -1259,7 +1297,12 @@ export const REPORT_CONFIGS = {
         formatValue: (val) => ApprovalStatusLabel[val] || val,
       },
       { key: 'actionedOn', label: 'Action Date & Time', format: 'date' },
-      { key: 'hoursTaken', label: 'Hours Taken', format: 'number' },
+      {
+        key: 'hoursTaken',
+        label: 'Time Taken',
+        format: 'text',
+        formatValue: (val) => formatHoursDuration(val),
+      },
       { key: 'comments', label: 'Comments / Remarks' },
     ],
   },
@@ -1272,14 +1315,18 @@ export const REPORT_CONFIGS = {
     filters: [
       { type: 'master', key: 'regionId', source: 'regions', label: 'Region' },
       { type: 'search', key: 'Search', placeholder: 'Search client code, company...' },
-      { type: 'boolean', key: 'missingGst', label: 'Missing GST' },
       { type: 'boolean', key: 'IsActive', label: 'Active Only' },
     ],
     columns: [
       { key: 'clientCode', label: 'Client Code', format: 'text', width: 120 },
       { key: 'clientName', label: 'Company / Client', format: 'text', width: 210 },
-      { key: 'city', label: 'City', format: 'text', width: 120 },
-      { key: 'state', label: 'State', format: 'text', width: 120 },
+      {
+        key: 'city',
+        label: 'Address',
+        format: 'text',
+        width: 240,
+        formatValue: (val, row) => formatCombinedAddress(row, val),
+      },
       { key: 'gstNo', label: 'GST No', format: 'text', width: 150 },
       { key: 'primaryContactName', label: 'Primary Contact', format: 'text', width: 150 },
       { key: 'primaryContactEmail', label: 'Email', format: 'text', width: 180 },
@@ -1330,9 +1377,9 @@ export const REPORT_CONFIGS = {
       { key: 'email', label: 'Email', format: 'text' },
       {
         key: 'city',
-        label: 'City / State',
+        label: 'Address',
         format: 'text',
-        formatValue: (val, row) => [val, row?.state].filter(Boolean).join(', ') || '—',
+        formatValue: (val, row) => formatCombinedAddress(row, val),
       },
       { key: 'gstNo', label: 'GST No', format: 'text' },
       { key: 'panNo', label: 'PAN No', format: 'text' },
@@ -1346,21 +1393,13 @@ export const REPORT_CONFIGS = {
       {
         key: 'activeBankAccounts',
         label: 'Bank Accounts',
-        format: 'text',
-        formatValue: (val, row) =>
-          val !== undefined && val !== null
-            ? `${val} (${row?.bankAccountsWithProof ?? 0} w/ proof)`
-            : '—',
+        format: 'number',
+        align: 'right',
+        formatValue: (val) => (val !== undefined && val !== null ? String(val) : '—'),
       },
       {
         key: 'bankVerified',
         label: 'Bank Verified',
-        format: 'badge',
-        formatValue: (val) => (val ? 'Yes' : 'No'),
-      },
-      {
-        key: 'kycComplete',
-        label: 'KYC Complete',
         format: 'badge',
         formatValue: (val) => (val ? 'Yes' : 'No'),
       },
@@ -1370,34 +1409,6 @@ export const REPORT_CONFIGS = {
         label: 'Active',
         format: 'badge',
         formatValue: (val) => (val ? 'Yes' : 'No'),
-      },
-    ],
-    exportColumns: [
-      { key: 'vendorCode', label: 'Vendor Code' },
-      { key: 'vendorName', label: 'Vendor Name' },
-      { key: 'address', label: 'Address' },
-      { key: 'contactPerson', label: 'Contact Person' },
-      { key: 'email', label: 'Email' },
-      { key: 'phone', label: 'Phone' },
-      { key: 'panNo', label: 'PAN No' },
-      { key: 'gstNo', label: 'GST No' },
-      {
-        key: 'bankVerified',
-        label: 'Bank Verification',
-        format: 'badge',
-        formatValue: (val) => (val ? 'Verified' : 'Unverified'),
-      },
-      {
-        key: 'latestApprovalStatus',
-        label: 'Approval Status',
-        format: 'badge',
-        formatValue: (val) => ApprovalStatusLabel[val] || val,
-      },
-      {
-        key: 'isActive',
-        label: 'Status',
-        format: 'badge',
-        formatValue: (val) => (val ? 'Active' : 'Inactive'),
       },
     ],
   },
@@ -1556,7 +1567,7 @@ export const REPORT_CONFIGS = {
 
   'dormant-clients': {
     title: 'Dormant Clients',
-    subtitle: 'Clients with no orders for the selected inactivity window, sorted longest inactive first.',
+    subtitle: 'Inactive accounts with no confirmed orders in the selected window — use this list to follow up and re-engage dormant clients.',
     fetchFn: fetchDormantClients,
     filters: [
       {
@@ -1583,10 +1594,10 @@ export const REPORT_CONFIGS = {
       { key: 'primaryContactEmail', label: 'Email', format: 'email' },
       {
         key: 'city',
-        label: 'City / State',
+        label: 'Address',
         format: 'text',
         defaultVisible: false,
-        formatValue: (val, row) => [val, row?.state].filter(Boolean).join(', ') || '—',
+        formatValue: (val, row) => formatCombinedAddress(row, val),
       },
       { key: 'lastInquiryDate', label: 'Last Inquiry', format: 'date', defaultVisible: false },
       { key: 'lastOrderDate', label: 'Last Order', format: 'date' },

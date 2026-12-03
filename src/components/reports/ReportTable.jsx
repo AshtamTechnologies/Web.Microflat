@@ -127,7 +127,19 @@ function resolveDefaultRowRoute(reportSlug, row) {
   if (!row) return null;
 
   if (reportSlug === 'pending-approvals') {
-    return row.actionUrl || null;
+    if (row.actionUrl) return row.actionUrl;
+    const refType = String(row.referenceType || '').toLowerCase();
+    const refId = row.referenceId ?? row.id;
+    if (!refId) return null;
+    if (refType.includes('quotation') || refType.includes('quote')) return `/quotations/${refId}`;
+    if (refType.includes('inquiry')) return `/inquiries/${refId}`;
+    if (refType.includes('deal')) return `/deals/${refId}`;
+    if (refType.includes('order')) return `/sales-orders/${refId}`;
+    if (refType.includes('meeting')) return `/meetings/${refId}`;
+    if (refType.includes('client')) return `/clients/${refId}`;
+    if (refType.includes('product')) return `/products/${refId}`;
+    if (refType.includes('vendor')) return `/vendors/${refId}`;
+    return null;
   }
 
   if (reportSlug === 'pending-follow-up' || reportSlug === 'sales-activity') {
@@ -178,6 +190,38 @@ function resolveDefaultRowRoute(reportSlug, row) {
   }
 
   return null;
+}
+
+function formatArrayForDisplay(arr) {
+  return arr
+    .map((item) => {
+      if (item === null || item === undefined) return '';
+      if (typeof item !== 'object') return String(item);
+      return (
+        item.standardCode ||
+        item.standardName ||
+        item.productName ||
+        item.name ||
+        item.code ||
+        item.label ||
+        item.title ||
+        JSON.stringify(item)
+      );
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
+function tryParseJsonArray(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -256,8 +300,13 @@ function renderCellValue(column, row, index, enableContactLinks = false) {
     }
 
     case 'text':
-    default:
-      return value !== null && value !== undefined && value !== '' ? String(value) : '—';
+    default: {
+      if (value === null || value === undefined || value === '') return '—';
+      if (Array.isArray(value)) return formatArrayForDisplay(value) || '—';
+      const parsedArray = tryParseJsonArray(value);
+      if (parsedArray) return formatArrayForDisplay(parsedArray) || '—';
+      return String(value);
+    }
   }
 }
 
@@ -384,7 +433,7 @@ export default function ReportTable({
     ];
 
     combinedCols.forEach((col) => {
-      if (!col || col.key === '__actions' || col.key === 'actions' || fieldMap.has(col.key)) return;
+      if (!col || col.key === '__actions' || col.key === 'actions' || col.key === 'actionUrl' || fieldMap.has(col.key)) return;
       fieldMap.set(col.key, {
         key: col.key,
         label: col.label || col.key,
@@ -393,12 +442,21 @@ export default function ReportTable({
       });
     });
 
+    const hasAddressOrCity = fieldMap.has('city') || fieldMap.has('address') || fieldMap.has('deliveryCity');
+
     // 2. Discover any additional properties returned by the backend API
     const skipKeys = new Set([
       'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
       'projectId', 'dealId', 'inquiryId', 'quotationId', 'orderId', 'userId', 'companyId',
       'initiatedBy', 'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
-      'actionedBy', 'actionedOnBehalfOf', '__actions', 'actions', '_sourceParams',
+      'actionedBy', 'actionedOnBehalfOf', 'actionUrl', 'bankAccountsWithProof', 'kycComplete', 'addressCount',
+      ...(hasAddressOrCity
+        ? [
+            'state', 'deliveryState', 'pincode', 'pinCode', 'zipCode', 'postalCode',
+            'country', 'countryName', 'address', 'address1', 'address2', 'addressLine1', 'addressLine2',
+          ]
+        : []),
+      '__actions', 'actions', '_sourceParams',
     ]);
 
     Object.keys(viewRow).forEach((key) => {
@@ -452,7 +510,27 @@ export default function ReportTable({
               rendered = renderContactLink(raw, key) || raw;
             }
           } else if (Array.isArray(raw)) {
-            rendered = `${raw.length} item(s)`;
+            if (raw.length === 0) {
+              rendered = '—';
+            } else {
+              rendered = raw
+                .map((item) => {
+                  if (item === null || item === undefined) return '';
+                  if (typeof item !== 'object') return String(item);
+                  return (
+                    item.standardCode ||
+                    item.standardName ||
+                    item.productName ||
+                    item.name ||
+                    item.code ||
+                    item.label ||
+                    item.title ||
+                    JSON.stringify(item)
+                  );
+                })
+                .filter(Boolean)
+                .join(', ') || '—';
+            }
           } else if (typeof raw === 'object') {
             rendered = JSON.stringify(raw);
           } else {
@@ -834,7 +912,11 @@ export default function ReportTable({
         onClose={() => setViewRow(null)}
         title={
           <div className="flex items-center gap-2">
-            <span>{reportTitle || 'Record'} Details</span>
+            <span>
+              {reportTitle && !/details$/i.test(reportTitle)
+                ? `${reportTitle} Details`
+                : (reportTitle || 'Record Details')}
+            </span>
             {viewRow?.source && (
               <Badge
                 variant={String(viewRow.source).toLowerCase().includes('approval') ? 'info' : 'neutral'}

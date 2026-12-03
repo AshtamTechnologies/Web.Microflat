@@ -4,3 +4,4 @@
  */
 
 export const SHOW_REPORT_CHARTS = false;
+export const SHOW_EXPORT_OPTIONS_MODAL = false;

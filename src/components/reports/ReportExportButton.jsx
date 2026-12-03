@@ -6,19 +6,21 @@
 
 import { useState } from 'react';
 import * as XLSX from 'xlsx';
-import { FileSpreadsheet } from 'lucide-react';
+import { FileSpreadsheet, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Button } from '../ui';
+import { Button, Modal, Input, SearchableSelect } from '../ui';
 import { formatDate, formatDateTime } from '../../utils/dateUtils';
 import {
   SHOW_FRONTEND_CALC_FIELDS,
   isFrontendOnlyField,
 } from '../../pages/reports/reportDebugMeta';
+import { SHOW_EXPORT_OPTIONS_MODAL } from '../../pages/reports/reportFlags';
+import ReportFilterBar from './ReportFilterBar';
 
 const SKIP_EXTRA_KEYS = new Set([
   'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
   'initiatedBy', 'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
-  'actionedBy', 'actionedOnBehalfOf', '__actions', 'actions', '_sourceParams',
+  'actionedBy', 'actionedOnBehalfOf', 'addressCount', '__actions', 'actions', '_sourceParams',
 ]);
 
 function formatExtraFieldLabel(key) {
@@ -67,7 +69,6 @@ function inferExtraColumnDef(key, exportRows) {
       key,
       label,
       format: 'text',
-      formatValue: (v) => (Array.isArray(v) ? `${v.length} item(s)` : ''),
     };
   }
   return { key, label, format: 'text' };
@@ -97,6 +98,41 @@ function expandExportColumns(baseColumns, exportRows, reportSlug = '') {
   });
 
   return [...baseColumns, ...extraCols];
+}
+
+/**
+ * Formats an array (or JSON-encoded array string) into clean comma-separated text.
+ */
+function formatArrayAsText(arr) {
+  return arr
+    .map((item) => {
+      if (item === null || item === undefined) return '';
+      if (typeof item !== 'object') return String(item);
+      return (
+        item.standardCode ||
+        item.standardName ||
+        item.productName ||
+        item.name ||
+        item.code ||
+        item.label ||
+        item.title ||
+        JSON.stringify(item)
+      );
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
+function tryParseJsonArray(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -135,11 +171,19 @@ function formatCellForExcel(column, row) {
     case 'datetime':
       return formatDateTime(value);
 
-    default:
+    default: {
+      if (Array.isArray(value)) {
+        return formatArrayAsText(value);
+      }
+      const parsedArray = tryParseJsonArray(value);
+      if (parsedArray) {
+        return formatArrayAsText(parsedArray);
+      }
       if (typeof value === 'object') {
-        return JSON.stringify(value);
+        return value.name || value.label || value.title || value.code || JSON.stringify(value);
       }
       return String(value);
+    }
   }
 }
 
@@ -148,6 +192,10 @@ export default function ReportExportButton({
   columns = [],
   filename = 'report',
   reportSlug = '',
+  reportTitle = '',
+  filters = [],
+  filterValues = {},
+  enableOptionsModal = SHOW_EXPORT_OPTIONS_MODAL,
   disabled = false,
   className = '',
   onExportAll = null,
@@ -156,21 +204,32 @@ export default function ReportExportButton({
   children,
 }) {
   const [isExporting, setIsExporting] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalFilters, setModalFilters] = useState({});
+  const [exportScope, setExportScope] = useState('all');
+  const [customFilename, setCustomFilename] = useState(filename);
 
-  const handleExport = async () => {
+  const openOptionsModal = () => {
+    setModalFilters({ ...(filterValues || {}) });
+    setExportScope('all');
+    setCustomFilename(filename);
+    setIsModalOpen(true);
+  };
+
+  const runExport = async (overrideFilters = null, scope = 'all', targetFilename = filename) => {
     let exportRows = data;
 
-    // If a full-fetch callback is provided, retrieve all records
-    if (typeof onExportAll === 'function') {
+    // If a full-fetch callback is provided, retrieve all matching records
+    if (typeof onExportAll === 'function' && (scope === 'all' || overrideFilters !== null)) {
       try {
         setIsExporting(true);
-        const fullData = await onExportAll();
+        const fullData = await onExportAll(overrideFilters ?? filterValues, scope);
         if (!Array.isArray(fullData)) throw new Error('The full report export did not return a dataset.');
         exportRows = fullData;
       } catch (err) {
         console.error('Failed to fetch full report for export:', err);
         toast.error(err?.message || 'Could not fetch the complete dataset. No file was exported.');
-        return;
+        return false;
       } finally {
         setIsExporting(false);
       }
@@ -178,11 +237,11 @@ export default function ReportExportButton({
 
     if (!exportRows || exportRows.length === 0 || !columns || columns.length === 0) {
       toast.error('No records available to export.');
-      return;
+      return false;
     }
 
     const cleanFilename =
-      String(filename)
+      String(targetFilename || filename)
         .trim()
         .replace(/\.(xlsx|csv|xls)$/i, '') || 'report';
 
@@ -197,9 +256,28 @@ export default function ReportExportButton({
         resolvedColumns.map((col) => formatCellForExcel(col, row))
       );
 
-      // Create Worksheet
-      const wsData = [headers, ...rowsMatrix];
+      // Create Worksheet with optional Report Name header row
+      const hasTitle = Boolean(reportTitle && String(reportTitle).trim());
+      const wsData = hasTitle
+        ? [[String(reportTitle).trim()], [], headers, ...rowsMatrix]
+        : [headers, ...rowsMatrix];
       const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+      if (hasTitle && headers.length > 1) {
+        ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
+      }
+
+      // Mark title and column header cells bold (where supported by writer)
+      const headerRowIdx = hasTitle ? 2 : 0;
+      if (hasTitle && ws.A1) {
+        ws.A1.s = { font: { bold: true, sz: 14 } };
+      }
+      for (let c = 0; c < headers.length; c += 1) {
+        const cellRef = XLSX.utils.encode_cell({ r: headerRowIdx, c });
+        if (ws[cellRef]) {
+          ws[cellRef].s = { font: { bold: true } };
+        }
+      }
 
       // Auto-fit column widths
       const colWidths = resolvedColumns.map((col, cIdx) => {
@@ -224,26 +302,133 @@ export default function ReportExportButton({
       }
 
       toast.success(`Exported ${exportRows.length} records to Excel`);
+      return true;
     } catch (err) {
       console.error('Export failed:', err);
       toast.error('Failed to export Excel file.');
+      return false;
     }
   };
 
-  const isButtonDisabled = disabled || isExporting || (!data || data.length === 0);
+  const handleButtonClick = () => {
+    if (enableOptionsModal) {
+      openOptionsModal();
+    } else {
+      runExport();
+    }
+  };
+
+  const handleModalDownload = async () => {
+    const ok = await runExport(modalFilters, exportScope, customFilename);
+    if (ok) setIsModalOpen(false);
+  };
+
+  const isButtonDisabled = enableOptionsModal
+    ? isExporting || !columns || columns.length === 0
+    : disabled || isExporting || !data || data.length === 0;
 
   return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      disabled={isButtonDisabled}
-      loading={isExporting}
-      onClick={handleExport}
-      icon={isExporting ? undefined : <FileSpreadsheet size={15} className="text-emerald-600" />}
-      className={className}
-    >
-      {isExporting ? 'Exporting...' : children || 'Export Excel'}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={isButtonDisabled}
+        loading={isExporting}
+        onClick={handleButtonClick}
+        icon={isExporting ? undefined : <FileSpreadsheet size={15} className="text-emerald-600" />}
+        className={className}
+      >
+        {isExporting ? 'Exporting...' : children || 'Export Excel'}
+      </Button>
+
+      {enableOptionsModal && (
+        <Modal
+          isOpen={isModalOpen}
+          onClose={() => !isExporting && setIsModalOpen(false)}
+          title="Export Excel"
+          subtitle={reportTitle ? `${reportTitle} — choose filters and export scope (all columns included).` : 'Choose filters and export scope.'}
+          size="lg"
+        >
+          <div className="space-y-4 py-1">
+            {filters && filters.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-heading">Filters for Export</p>
+                <ReportFilterBar
+                  filters={filters}
+                  values={modalFilters}
+                  onChange={(k, v) => setModalFilters((prev) => ({ ...prev, [k]: v }))}
+                  onMultiChange={(updates) => setModalFilters((prev) => ({ ...prev, ...updates }))}
+                  onClearKeys={(keys) =>
+                    setModalFilters((prev) => {
+                      const next = { ...prev };
+                      keys.forEach((k) => delete next[k]);
+                      return next;
+                    })
+                  }
+                  onReset={() => setModalFilters({})}
+                  isLoading={isExporting}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label htmlFor="export-scope" className="block text-2xs font-semibold text-text-muted mb-1">
+                  Rows to Export
+                </label>
+                <SearchableSelect
+                  id="export-scope"
+                  size="sm"
+                  options={[
+                    { value: 'all', label: 'All matching records' },
+                    { value: 'current', label: 'Current page only' },
+                  ]}
+                  value={exportScope}
+                  onChange={(e) => {
+                    const val = e?.target?.value !== undefined ? e.target.value : e;
+                    setExportScope(val || 'all');
+                  }}
+                />
+              </div>
+              <div>
+                <label htmlFor="export-filename" className="block text-2xs font-semibold text-text-muted mb-1">
+                  File Name
+                </label>
+                <Input
+                  id="export-filename"
+                  size="sm"
+                  value={customFilename}
+                  onChange={(e) => setCustomFilename(e.target.value)}
+                  placeholder="report"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isExporting}
+                onClick={() => setIsModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                loading={isExporting}
+                icon={isExporting ? undefined : <Download size={14} />}
+                onClick={handleModalDownload}
+              >
+                {isExporting ? 'Downloading...' : 'Download Excel'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
