@@ -5,7 +5,7 @@
  */
 
 import { useState } from 'react';
-import * as XLSX from 'xlsx';
+import XLSX from 'xlsx-js-style';
 import { FileSpreadsheet, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button, Modal, Input, SearchableSelect } from '../ui';
@@ -19,8 +19,15 @@ import ReportFilterBar from './ReportFilterBar';
 
 const SKIP_EXTRA_KEYS = new Set([
   'id', 'moduleId', 'referenceId', 'assignedToUserId', 'clientId', 'vendorId', 'productId',
+  'projectId', 'dealId', 'inquiryId', 'quotationId', 'orderId', 'userId', 'companyId',
   'initiatedBy', 'pendingWithUserId', 'pendingWithRoleId', 'approverUserId', 'approverRoleId',
-  'actionedBy', 'actionedOnBehalfOf', 'addressCount', '__actions', 'actions', '_sourceParams',
+  'actionedBy', 'actionedOnBehalfOf', 'actionUrl', 'actionLink', 'bankAccountsWithProof',
+  'kycComplete', 'addressCount', '__actions', 'actions', '_sourceParams',
+]);
+
+const ADDRESS_FRAGMENT_KEYS = new Set([
+  'state', 'deliveryState', 'pincode', 'pinCode', 'zipCode', 'postalCode',
+  'country', 'countryName', 'address', 'address1', 'address2', 'addressLine1', 'addressLine2',
 ]);
 
 function formatExtraFieldLabel(key) {
@@ -76,18 +83,21 @@ function inferExtraColumnDef(key, exportRows) {
 
 function expandExportColumns(baseColumns, exportRows, reportSlug = '') {
   const seen = new Set(baseColumns.map((col) => col.key));
+  const hasAddressOrCity = seen.has('city') || seen.has('address') || seen.has('deliveryCity');
   const extraCols = [];
 
   exportRows.forEach((row) => {
     if (!row || typeof row !== 'object') return;
     Object.keys(row).forEach((key) => {
-      const isRawIdKey = /^.+Id$/.test(key);
+      const isRawIdKey = /^.+Id$/.test(key) || key.startsWith('_');
       const isHiddenCalc = !SHOW_FRONTEND_CALC_FIELDS && isFrontendOnlyField(reportSlug, key);
+      const isDuplicateAddress = hasAddressOrCity && ADDRESS_FRAGMENT_KEYS.has(key);
       if (
         seen.has(key) ||
         SKIP_EXTRA_KEYS.has(key) ||
         isRawIdKey ||
         isHiddenCalc ||
+        isDuplicateAddress ||
         typeof row[key] === 'function'
       ) {
         return;
@@ -246,9 +256,18 @@ export default function ReportExportButton({
         .replace(/\.(xlsx|csv|xls)$/i, '') || 'report';
 
     try {
+      const exportableBaseColumns = columns.filter(
+        (col) =>
+          col &&
+          col.format !== 'link' &&
+          col.key !== 'actionUrl' &&
+          col.key !== 'actionLink' &&
+          col.key !== '__actions' &&
+          col.key !== 'actions'
+      );
       const resolvedColumns = includeExtraFields
-        ? expandExportColumns(columns, exportRows, reportSlug)
-        : columns;
+        ? expandExportColumns(exportableBaseColumns, exportRows, reportSlug)
+        : exportableBaseColumns;
 
       // Build headers & data matrix
       const headers = resolvedColumns.map((col) => String(col.label || col.key));
@@ -267,7 +286,7 @@ export default function ReportExportButton({
         ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
       }
 
-      // Mark title and column header cells bold (where supported by writer)
+      // Bold the report title and column header cells
       const headerRowIdx = hasTitle ? 2 : 0;
       if (hasTitle && ws.A1) {
         ws.A1.s = { font: { bold: true, sz: 14 } };
@@ -301,7 +320,8 @@ export default function ReportExportButton({
         XLSX.writeFile(wb, `${cleanFilename}.xlsx`, { bookType: 'xlsx' });
       }
 
-      toast.success(`Exported ${exportRows.length} records to Excel`);
+      const displayReportName = (reportTitle && String(reportTitle).trim()) || cleanFilename;
+      toast.success(`${displayReportName} exported to ${format === 'csv' ? 'CSV' : 'Excel'}`);
       return true;
     } catch (err) {
       console.error('Export failed:', err);
