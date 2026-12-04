@@ -19,6 +19,10 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  ComposedChart,
+  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   Tooltip as RechartsTooltip,
@@ -36,7 +40,7 @@ import { formatCompactINR, formatFullINR, toLocalISO } from '../../utils/dashboa
 import { chartColors } from '../../../../config/chartColors';
 import { Badge, SearchableSelect } from '../../../../components/ui';
 import { formatDate } from '../../../../utils/dateUtils';
-import { inquiryService } from '../../../../services';
+import { inquiryService, reportService } from '../../../../services';
 
 function CustomLeadSourceTooltip({ active, payload }) {
   if (active && payload && payload.length) {
@@ -113,6 +117,22 @@ function CustomPipelineTooltip({ active, payload }) {
             <span>Total Value:</span>
             <strong className="text-primary font-bold">{formatFullINR(data.value || 0)}</strong>
           </div>
+          {data.stage === 'Quotations' && (
+            <div className="border-t border-border/60 pt-1 mt-1 space-y-0.5">
+              <div className="flex justify-between gap-4">
+                <span className="text-[#0076BA]">Deal → Quotation:</span>
+                <strong className="text-[#0076BA]">
+                  {data.primary} ({formatCompactINR(data.fromDealValue || 0)})
+                </strong>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-sky-600">Inquiry → Quotation:</span>
+                <strong className="text-sky-600">
+                  {data.secondary} ({formatCompactINR(data.fromInquiryValue || 0)})
+                </strong>
+              </div>
+            </div>
+          )}
           {data.stage === 'Orders' && (
             <div className="border-t border-border/60 pt-1 mt-1 space-y-0.5">
               <div className="flex justify-between gap-4">
@@ -144,6 +164,92 @@ const QUARTER_OPTIONS = [
   { value: 'Q3', label: 'Q3 (Jul – Sep)' },
   { value: 'Q4', label: 'Q4 (Oct – Dec)' },
 ];
+
+const PERIOD_QUARTER_OPTIONS = [
+  { value: 'ALL', label: 'Full Year' },
+  ...QUARTER_OPTIONS,
+];
+
+const CYCLE_GROUP_OPTIONS = [
+  { value: 'Salesperson', label: 'Salesperson' },
+  { value: 'LeadSource', label: 'Lead Source' },
+  { value: 'Region', label: 'Region' },
+  { value: 'Category', label: 'Category' },
+];
+
+function getSectionDateRange(year, quarter) {
+  if (quarter === 'ALL') {
+    return {
+      fromDate: toLocalISO(new Date(year, 0, 1)),
+      toDate: toLocalISO(new Date(year, 11, 31)),
+    };
+  }
+  return getQuarterMonthRange(year, quarter);
+}
+
+function CustomSalespersonTooltip({ active, payload }) {
+  if (active && payload && payload.length) {
+    const d = payload[0].payload;
+    return (
+      <div className="bg-bg/95 backdrop-blur-md border border-border px-3.5 py-2.5 rounded-xl shadow-lg text-xs">
+        <div className="font-semibold text-heading mb-1">{d.userName || 'Salesperson'}</div>
+        <div className="text-text-muted font-mono space-y-0.5">
+          <div className="flex justify-between gap-4">
+            <span>Order Value:</span>
+            <strong className="text-primary font-bold">{formatFullINR(d.orderValue || 0)}</strong>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span>Win %:</span>
+            <strong className="text-emerald-600 font-bold">{Number(d.winPercent ?? 0).toFixed(0)}%</strong>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span>Orders / Quotes:</span>
+            <strong className="text-heading">{d.orders ?? 0} / {d.quotations ?? 0}</strong>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span>Inquiries / Active Deals:</span>
+            <strong className="text-heading">{d.inquiries ?? 0} / {d.activeDeals ?? 0}</strong>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
+function CustomSalesCycleTooltip({ active, payload }) {
+  if (active && payload && payload.length) {
+    const d = payload[0].payload;
+    const inqToDeal = Number(d.averageInquiryToDealDays || 0);
+    const dealToQuote = Number(d.averageDealToQuotationDays || 0);
+    const quoteToOrder = Number(d.averageQuotationToOrderDays || 0);
+    const totalDays = inqToDeal + dealToQuote + quoteToOrder;
+    return (
+      <div className="bg-bg/95 backdrop-blur-md border border-border px-3.5 py-2.5 rounded-xl shadow-lg text-xs">
+        <div className="font-semibold text-heading mb-1">{d.groupName || 'Group'}</div>
+        <div className="text-text-muted font-mono space-y-0.5">
+          <div className="flex justify-between gap-4">
+            <span className="text-blue-600">Inq → Deal:</span>
+            <strong className="text-heading">{inqToDeal.toFixed(1)} d</strong>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-amber-600">Deal → Quote:</span>
+            <strong className="text-heading">{dealToQuote.toFixed(1)} d</strong>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-emerald-600">Quote → Order:</span>
+            <strong className="text-heading">{quoteToOrder.toFixed(1)} d</strong>
+          </div>
+          <div className="border-t border-border/60 pt-1 mt-1 flex justify-between gap-4">
+            <span>Total Avg Cycle:</span>
+            <strong className="text-primary font-bold">{totalDays.toFixed(1)} d</strong>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
 
 const CLOSED_INQUIRY_STATUSES = new Set(['won', 'lost', 'closed', 'cancelled']);
 
@@ -239,6 +345,108 @@ export default function SalesCrmTab({
     };
   }, [inqYear, inqQuarter, currentYear]);
 
+  // Section-level state for Salesperson Performance (Combo Bar + Win % Line)
+  const [spYear, setSpYear] = useState(String(currentYear));
+  const [spQuarter, setSpQuarter] = useState(currentQuarter);
+  const [spData, setSpData] = useState([]);
+  const [spLoading, setSpLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadSalespersonScorecard() {
+      setSpLoading(true);
+      try {
+        const y = Number(spYear) || currentYear;
+        const { fromDate: fDate, toDate: tDate } = getSectionDateRange(y, spQuarter);
+        const firstRes = await reportService.getSalespersonScorecard({
+          FromDate: fDate,
+          ToDate: tDate,
+          PageNumber: 1,
+          PageSize: 50,
+        });
+        let items = Array.isArray(firstRes?.items) ? firstRes.items : Array.isArray(firstRes) ? firstRes : [];
+        const totalPages = Number(firstRes?.totalPages || 1);
+        if (totalPages > 1) {
+          const last = Math.min(totalPages, 10);
+          const rest = await Promise.allSettled(
+            Array.from({ length: last - 1 }, (_, i) =>
+              reportService.getSalespersonScorecard({
+                FromDate: fDate,
+                ToDate: tDate,
+                PageNumber: i + 2,
+                PageSize: 50,
+              })
+            )
+          );
+          rest.forEach((r) => {
+            if (r.status === 'fulfilled') {
+              const more = Array.isArray(r.value?.items) ? r.value.items : [];
+              items = items.concat(more);
+            }
+          });
+        }
+        const normalized = items
+          .map((row) => ({
+            ...row,
+            orderValue: Number(row.orderValue) || 0,
+            winPercent: Number(row.winPercent) || 0,
+          }))
+          .sort((a, b) => b.orderValue - a.orderValue);
+        if (active) setSpData(normalized);
+      } catch (err) {
+        console.warn('Failed to load salesperson scorecard:', err);
+        if (active) setSpData([]);
+      } finally {
+        if (active) setSpLoading(false);
+      }
+    }
+    loadSalespersonScorecard();
+    return () => {
+      active = false;
+    };
+  }, [spYear, spQuarter, currentYear]);
+
+  // Section-level state for Sales Cycle Duration (Smooth AreaChart)
+  const [cycleYear, setCycleYear] = useState(String(currentYear));
+  const [cycleQuarter, setCycleQuarter] = useState(currentQuarter);
+  const [cycleGroupBy, setCycleGroupBy] = useState('Salesperson');
+  const [cycleData, setCycleData] = useState([]);
+  const [cycleLoading, setCycleLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadSalesCycle() {
+      setCycleLoading(true);
+      try {
+        const y = Number(cycleYear) || currentYear;
+        const { fromDate: fDate, toDate: tDate } = getSectionDateRange(y, cycleQuarter);
+        const res = await reportService.getSalesCycle({
+          FromDate: fDate,
+          ToDate: tDate,
+          groupBy: cycleGroupBy,
+        });
+        const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+        const normalized = items.map((row) => ({
+          ...row,
+          groupName: row.groupName || 'Unknown',
+          averageInquiryToDealDays: Number(row.averageInquiryToDealDays) || 0,
+          averageDealToQuotationDays: Number(row.averageDealToQuotationDays) || 0,
+          averageQuotationToOrderDays: Number(row.averageQuotationToOrderDays) || 0,
+        }));
+        if (active) setCycleData(normalized);
+      } catch (err) {
+        console.warn('Failed to load sales cycle duration:', err);
+        if (active) setCycleData([]);
+      } finally {
+        if (active) setCycleLoading(false);
+      }
+    }
+    loadSalesCycle();
+    return () => {
+      active = false;
+    };
+  }, [cycleYear, cycleQuarter, cycleGroupBy, currentYear]);
+
   // Build 3-month chart data for selected Year & Quarter
   const yNum = Number(inqYear) || currentYear;
   const { startMonth } = getQuarterMonthRange(yNum, inqQuarter);
@@ -318,6 +526,29 @@ export default function SalesCrmTab({
         }
       : null;
 
+  const dealInquiryKeys = new Set(
+    dealsList.flatMap((d) => [d.inquiryNo, d.inquiryId].filter(Boolean).map(String))
+  );
+  const pipelineQuoteList = quotationsData.length > 0 ? quotationsData : latestQuotationsList;
+  const fromDealQuotes = pipelineQuoteList.filter(
+    (q) =>
+      Boolean(q.dealId || q.dealNo) ||
+      dealInquiryKeys.has(String(q.inquiryNo || '')) ||
+      dealInquiryKeys.has(String(q.inquiryId || ''))
+  );
+  const fromInquiryDirectQuotes = pipelineQuoteList.filter(
+    (q) =>
+      !q.dealId &&
+      !q.dealNo &&
+      !dealInquiryKeys.has(String(q.inquiryNo || '')) &&
+      !dealInquiryKeys.has(String(q.inquiryId || ''))
+  );
+  const fromDealQuoteCount = fromDealQuotes.length;
+  const fromDealQuoteVal = fromDealQuotes.reduce((acc, q) => acc + (Number(q.totalAmount) || 0), 0);
+  const fromInquiryQuoteCount = fromInquiryDirectQuotes.length;
+  const fromInquiryQuoteVal = fromInquiryDirectQuotes.reduce((acc, q) => acc + (Number(q.totalAmount) || 0), 0);
+  const totalPipelineQuotes = fromDealQuoteCount + fromInquiryQuoteCount || totalQuotes;
+
   const fromQuoteOrderCount = wonBreakdown ? wonBreakdown.fromInquiryCount : wonCount;
   const fromQuoteOrderVal = wonBreakdown ? wonBreakdown.fromInquiryValue : Number(wonStage.value) || 0;
   const directOrderCount = wonBreakdown ? wonBreakdown.directCount : 0;
@@ -331,14 +562,18 @@ export default function SalesCrmTab({
       total: totalDeals,
       value: dealsValue,
       color: '#0EA5E9',
+      secondaryColor: 'transparent',
     },
     {
       stage: 'Quotations',
-      primary: totalQuotes,
-      secondary: 0,
-      total: totalQuotes,
-      value: quotesValue,
+      primary: fromDealQuoteCount,
+      secondary: fromInquiryQuoteCount,
+      total: totalPipelineQuotes,
+      value: fromDealQuoteVal + fromInquiryQuoteVal || quotesValue,
+      fromDealValue: fromDealQuoteVal,
+      fromInquiryValue: fromInquiryQuoteVal,
       color: '#0076BA',
+      secondaryColor: '#7DD3FC',
     },
     {
       stage: 'Orders',
@@ -349,10 +584,12 @@ export default function SalesCrmTab({
       fromInquiryValue: fromQuoteOrderVal,
       directValue: directOrderVal,
       color: '#16A34A',
+      secondaryColor: '#86EFAC',
     },
   ];
-  const dealToQuoteRate = totalDeals > 0 ? Math.min(100, Math.round((totalQuotes / totalDeals) * 100)) : 0;
-  const quoteToOrderRate = totalQuotes > 0 ? Math.min(100, Math.round((fromQuoteOrderCount / totalQuotes) * 100)) : 0;
+  const dealToQuoteRate = totalDeals > 0 ? Math.min(100, Math.round((fromDealQuoteCount / totalDeals) * 100)) : 0;
+  const quoteToOrderRate =
+    totalPipelineQuotes > 0 ? Math.min(100, Math.round((fromQuoteOrderCount / totalPipelineQuotes) * 100)) : 0;
 
   const quotationSource = latestQuotationsList.length > 0 ? latestQuotationsList : quotationsData;
   const latestQuotations = [...quotationSource]
@@ -379,7 +616,7 @@ export default function SalesCrmTab({
         id: inq.id || inq.InquiryId,
         documentNo: inq.inquiryNo || inq.InquiryNo || `INQ-${inq.id || ''}`,
         documentType: inq.status || inq.Status || 'Inquiry',
-        clientName: inq.clientName || inq.ClientName || inq.customerName || '—',
+        clientName: inq.CustomerName || inq.customerName || inq.ClientName || inq.clientName || '—',
         assignedToName: inq.assignedToName || inq.AssignedToName || '',
         daysPending,
       };
@@ -665,11 +902,15 @@ export default function SalesCrmTab({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#0076BA]" />
-                Quotations
+                Deal → Quote
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#7DD3FC]" />
+                Inquiry → Quote
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#16A34A]" />
-                Quotation → Order
+                Quote → Order
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#86EFAC]" />
@@ -722,15 +963,17 @@ export default function SalesCrmTab({
                   <Bar
                     dataKey="secondary"
                     stackId="pipe"
-                    fill="#86EFAC"
                     barSize={28}
                     radius={[0, 6, 6, 0]}
                   >
+                    {salesPipelineData.map((entry) => (
+                      <Cell key={`${entry.stage}-sec`} fill={entry.secondaryColor} />
+                    ))}
                     <LabelList
                       dataKey="secondary"
                       position="center"
                       formatter={(v) => (Number(v) > 0 ? v : '')}
-                      style={{ fill: '#14532D', fontSize: 11, fontWeight: 700 }}
+                      style={{ fill: '#0F172A', fontSize: 11, fontWeight: 700 }}
                     />
                     <LabelList
                       dataKey="total"
@@ -743,23 +986,29 @@ export default function SalesCrmTab({
               </ResponsiveContainer>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border/60">
+            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/60">
               <div className="rounded-lg bg-surface/60 px-2.5 py-2 text-center">
-                <div className="text-[11px] text-text-muted">Deal → Quote</div>
-                <div className="text-xs font-bold font-mono text-heading mt-0.5">
-                  {dealToQuoteRate}% ({totalQuotes}/{totalDeals})
+                <div className="text-[11px] text-text-muted">Deal → Quotation</div>
+                <div className="text-sm font-bold font-mono text-heading mt-0.5">{dealToQuoteRate}%</div>
+                <div className="text-[10px] text-text-muted mt-0.5">
+                  {fromDealQuoteCount} of {totalDeals} {totalDeals === 1 ? 'deal' : 'deals'} quoted
+                  {fromInquiryQuoteCount > 0 ? ` • +${fromInquiryQuoteCount} direct` : ''}
                 </div>
               </div>
               <div className="rounded-lg bg-surface/60 px-2.5 py-2 text-center">
-                <div className="text-[11px] text-text-muted">Quote → Order</div>
-                <div className="text-xs font-bold font-mono text-emerald-600 mt-0.5">
-                  {quoteToOrderRate}% ({fromQuoteOrderCount}/{totalQuotes})
+                <div className="text-[11px] text-text-muted">Quotation → Order</div>
+                <div className="text-sm font-bold font-mono text-emerald-600 mt-0.5">{quoteToOrderRate}%</div>
+                <div className="text-[10px] text-text-muted mt-0.5">
+                  {fromQuoteOrderCount} of {totalPipelineQuotes} {totalPipelineQuotes === 1 ? 'quote' : 'quotes'} won
                 </div>
               </div>
               <div className="rounded-lg bg-surface/60 px-2.5 py-2 text-center">
                 <div className="text-[11px] text-text-muted">Direct Orders</div>
-                <div className="text-xs font-bold font-mono text-emerald-600 mt-0.5">
-                  {directOrderCount} ({formatCompactINR(directOrderVal)})
+                <div className="text-sm font-bold font-mono text-emerald-600 mt-0.5">
+                  {directOrderCount} {directOrderCount === 1 ? 'Order' : 'Orders'}
+                </div>
+                <div className="text-[10px] text-text-muted mt-0.5">
+                  {formatCompactINR(directOrderVal)} • Without quote
                 </div>
               </div>
             </div>
@@ -767,7 +1016,273 @@ export default function SalesCrmTab({
         </ChartCard>
       </div>
 
-      {/* ── 4. Lead Channel Performance ─────────────────────────────────────── */}
+      {/* ── 4. Salesperson Performance & Sales Cycle Duration ───────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <ChartCard
+          title="Salesperson Performance"
+          subtitle={`Order value (₹) & Win % (${spQuarter === 'ALL' ? spYear : `${spQuarter} ${spYear}`})`}
+          actionText="Full Report"
+          actionLink="/reports/salesperson-scorecard"
+          isLoading={spLoading}
+          isEmpty={!spLoading && spData.length === 0}
+          emptyTitle="No salesperson data"
+          emptyDescription="No salesperson activity recorded for the selected period."
+        >
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3 text-[11px] text-text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#0076BA]" />
+                  Order Value (₹)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
+                  Win %
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-24">
+                  <SearchableSelect
+                    id="sp-year-filter"
+                    value={spYear}
+                    onChange={(e) => setSpYear(e.target.value)}
+                    options={yearOptions}
+                    placeholder="Year"
+                  />
+                </div>
+                <div className="w-36">
+                  <SearchableSelect
+                    id="sp-quarter-filter"
+                    value={spQuarter}
+                    onChange={(e) => setSpQuarter(e.target.value)}
+                    options={PERIOD_QUARTER_OPTIONS}
+                    placeholder="Period"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full overflow-x-auto">
+              <div
+                className="h-[240px] [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none"
+                style={{ minWidth: `${Math.max(420, spData.length * 88)}px` }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={spData}
+                    margin={{ top: 12, right: 8, left: 4, bottom: 0 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke={chartColors.border || 'rgba(148, 163, 184, 0.2)'}
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="userName"
+                      interval={0}
+                      tickFormatter={(v) => {
+                        const first = String(v || '').trim().split(/\s+/)[0];
+                        return first.length > 10 ? `${first.slice(0, 9)}…` : first;
+                      }}
+                      stroke={chartColors.textMuted || '#94A3B8'}
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      yAxisId="left"
+                      width={68}
+                      tickFormatter={(v) => formatCompactINR(v)}
+                      stroke={chartColors.textMuted || '#94A3B8'}
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      yAxisId="right"
+                      orientation="right"
+                      width={40}
+                      domain={[0, 100]}
+                      tickFormatter={(v) => `${v}%`}
+                      stroke="#16A34A"
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                  <RechartsTooltip content={<CustomSalespersonTooltip />} />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="orderValue"
+                    name="Order Value"
+                    fill="#0076BA"
+                    radius={[6, 6, 0, 0]}
+                    barSize={28}
+                  />
+                  <Line
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey="winPercent"
+                    name="Win %"
+                    stroke="#16A34A"
+                    strokeWidth={2.5}
+                    dot={{ r: 4, fill: '#16A34A', strokeWidth: 2, stroke: '#FFFFFF' }}
+                    activeDot={{ r: 6 }}
+                  />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        </ChartCard>
+
+        <ChartCard
+          title="Sales Cycle Duration"
+          subtitle={`Avg stage days by ${cycleGroupBy} (${cycleQuarter === 'ALL' ? cycleYear : `${cycleQuarter} ${cycleYear}`})`}
+          actionText="Full Report"
+          actionLink="/reports/sales-cycle"
+          isLoading={cycleLoading}
+          isEmpty={!cycleLoading && cycleData.length === 0}
+          emptyTitle="No sales cycle data"
+          emptyDescription="No completed cycle records found for the selected filters."
+        >
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#2563EB]" />
+                  Inq → Deal
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#D97706]" />
+                  Deal → Quote
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#16A34A]" />
+                  Quote → Order
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                <div className="w-[calc(50%-0.2rem)] sm:w-32">
+                  <SearchableSelect
+                    id="cycle-groupby-filter"
+                    value={cycleGroupBy}
+                    onChange={(e) => setCycleGroupBy(e.target.value)}
+                    options={CYCLE_GROUP_OPTIONS}
+                    placeholder="Group By"
+                  />
+                </div>
+                <div className="w-[calc(50%-0.2rem)] sm:w-22">
+                  <SearchableSelect
+                    id="cycle-year-filter"
+                    value={cycleYear}
+                    onChange={(e) => setCycleYear(e.target.value)}
+                    options={yearOptions}
+                    placeholder="Year"
+                  />
+                </div>
+                <div className="w-full sm:w-34">
+                  <SearchableSelect
+                    id="cycle-quarter-filter"
+                    value={cycleQuarter}
+                    onChange={(e) => setCycleQuarter(e.target.value)}
+                    options={PERIOD_QUARTER_OPTIONS}
+                    placeholder="Period"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full overflow-x-auto">
+              <div
+                className="h-[240px] [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none"
+                style={{ minWidth: `${Math.max(380, cycleData.length * 110)}px` }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={cycleData}
+                    margin={{ top: 12, right: 16, left: -10, bottom: 0 }}
+                  >
+                  <defs>
+                    <linearGradient id="cycleInqDeal" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2563EB" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#2563EB" stopOpacity={0.04} />
+                    </linearGradient>
+                    <linearGradient id="cycleDealQuote" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#D97706" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#D97706" stopOpacity={0.04} />
+                    </linearGradient>
+                    <linearGradient id="cycleQuoteOrder" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#16A34A" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#16A34A" stopOpacity={0.04} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={chartColors.border || 'rgba(148, 163, 184, 0.2)'}
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="groupName"
+                    interval={0}
+                    tickFormatter={(v) => {
+                      const s = String(v || '').trim();
+                      return s.length > 14 ? `${s.slice(0, 13)}…` : s;
+                    }}
+                    padding={{ left: 20, right: 20 }}
+                    stroke={chartColors.textMuted || '#94A3B8'}
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => `${v}d`}
+                    stroke={chartColors.textMuted || '#94A3B8'}
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <RechartsTooltip content={<CustomSalesCycleTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="averageInquiryToDealDays"
+                    name="Inq → Deal"
+                    stroke="#2563EB"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#cycleInqDeal)"
+                    dot={{ r: 3, fill: '#2563EB' }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="averageDealToQuotationDays"
+                    name="Deal → Quote"
+                    stroke="#D97706"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#cycleDealQuote)"
+                    dot={{ r: 3, fill: '#D97706' }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="averageQuotationToOrderDays"
+                    name="Quote → Order"
+                    stroke="#16A34A"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#cycleQuoteOrder)"
+                    dot={{ r: 3, fill: '#16A34A' }}
+                  />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        </ChartCard>
+      </div>
+
+      {/* ── 5. Lead Channel Performance ─────────────────────────────────────── */}
       {SHOW_LEAD_CHANNEL_PERFORMANCE && (
       <ChartCard
         title="Lead Channel Performance"

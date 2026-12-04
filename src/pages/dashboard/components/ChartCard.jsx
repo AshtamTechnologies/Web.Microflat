@@ -51,6 +51,7 @@ export default function ChartCard({
             {actionLink ? (
               <Link
                 to={actionLink}
+                state={{ from: '/dashboard' }}
                 className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-hover hover:underline transition-colors py-1 px-1.5 rounded"
               >
                 <span>{actionText || 'View Details'}</span>
