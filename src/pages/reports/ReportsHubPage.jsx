@@ -26,6 +26,7 @@ const HIDDEN_LEGACY_SLUGS = new Set([
   'project-status',
   'project-cost',
   'tax-summary',
+  'product-sales',
 ]);
 
 const EXTRA_INDIVIDUAL_REPORTS = [
@@ -315,17 +316,15 @@ export default function ReportsHubPage() {
                 key={folder}
                 type="button"
                 onClick={() => setSelectedFolder(folder)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                  isActive
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${isActive
                     ? 'bg-primary text-white shadow-2xs'
                     : 'bg-surface text-text-muted hover:text-heading hover:bg-surface/80 border border-border/60'
-                }`}
+                  }`}
               >
                 <span>{folder === 'ALL' ? 'All Reports' : folder}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-card text-text-muted'
-                  }`}
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${isActive ? 'bg-white/20 text-white' : 'bg-card text-text-muted'
+                    }`}
                 >
                   {count}
                 </span>
@@ -342,50 +341,50 @@ export default function ReportsHubPage() {
         sortedAreas
           .filter((area) => effectiveFolder === 'ALL' || effectiveFolder === area)
           .map((area) => {
-          const reports = groupedReports[area];
-          return (
-            <div key={area} className="space-y-3">
-              <div className="flex items-center justify-between border-b border-border/70 pb-2">
-                <h3 className="text-sm font-bold uppercase tracking-wider text-heading flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-primary" />
-                  {area}
-                </h3>
-                <span className="text-2xs text-text-muted font-mono">
-                  {reports.length} {reports.length === 1 ? 'report' : 'reports'}
-                </span>
-              </div>
+            const reports = groupedReports[area];
+            return (
+              <div key={area} className="space-y-3">
+                <div className="flex items-center justify-between border-b border-border/70 pb-2">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-heading flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-primary" />
+                    {area}
+                  </h3>
+                  <span className="text-2xs text-text-muted font-mono">
+                    {reports.length} {reports.length === 1 ? 'report' : 'reports'}
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {reports.map((report) => (
-                  <Card
-                    key={report.code || report.endpoint}
-                    padding="md"
-                    className="flex flex-col justify-between border border-border bg-card hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
-                    onClick={() => navigate(toFrontendRoute(report.endpoint))}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">
-                          {REPORT_CONFIGS[getSlug(report.endpoint)]?.title || report.name}
-                        </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {reports.map((report) => (
+                    <Card
+                      key={report.code || report.endpoint}
+                      padding="md"
+                      className="flex flex-col justify-between border border-border bg-card hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
+                      onClick={() => navigate(toFrontendRoute(report.endpoint))}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">
+                            {REPORT_CONFIGS[getSlug(report.endpoint)]?.title || report.name}
+                          </h4>
+                        </div>
+                        <p className="text-xs text-text-muted leading-relaxed line-clamp-2">
+                          {report.description}
+                        </p>
                       </div>
-                      <p className="text-xs text-text-muted leading-relaxed line-clamp-2">
-                        {report.description}
-                      </p>
-                    </div>
 
-                    <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between text-2xs text-text-muted">
-                      <span className="font-mono text-text-muted/80">{report.code || ''}</span>
-                      <span className="text-primary font-medium flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                        View Report <ChevronRight size={14} />
-                      </span>
-                    </div>
-                  </Card>
-                ))}
+                      <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between text-2xs text-text-muted">
+                        <span className="font-mono text-text-muted/80">{report.code || ''}</span>
+                        <span className="text-primary font-medium flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                          View Report <ChevronRight size={14} />
+                        </span>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
     </div>
   );
 }
