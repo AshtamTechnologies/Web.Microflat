@@ -289,12 +289,19 @@ export default function ReportViewPage() {
       : baseCols.filter((col) => !isFrontendOnlyField(slug, col.key));
   }, [config, tableData, slug]);
 
-  // Columns to export to Excel (includes all fields even if some are hidden from the table view)
+  // Columns to export to Excel (matches UI fields: table columns + any extra exportColumns)
   const exportColumns = useMemo(() => {
-    const baseExport = config?.exportColumns || columns;
+    const merged = [...columns];
+    const seenKeys = new Set(merged.map((c) => c?.key).filter(Boolean));
+    (config?.exportColumns || []).forEach((col) => {
+      if (col?.key && !seenKeys.has(col.key)) {
+        seenKeys.add(col.key);
+        merged.push(col);
+      }
+    });
     return SHOW_FRONTEND_CALC_FIELDS
-      ? baseExport
-      : baseExport.filter((col) => !isFrontendOnlyField(slug, col.key));
+      ? merged
+      : merged.filter((col) => !isFrontendOnlyField(slug, col.key));
   }, [config, columns, slug]);
 
   // Fetch full dataset for export (all pages, max 100 per request)
@@ -410,7 +417,7 @@ export default function ReportViewPage() {
           reportTitle={reportTitle}
           filters={config?.filters || []}
           filterValues={filterValues}
-          includeExtraFields={false}
+          includeExtraFields={true}
           disabled={isLoading || tableData.length === 0}
           onExportAll={handleExportAll}
         />
