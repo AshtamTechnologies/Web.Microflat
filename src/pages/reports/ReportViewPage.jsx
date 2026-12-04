@@ -70,8 +70,9 @@ const BACKEND_SEARCH_SLUGS = new Set([
 ]);
 
 export default function ReportViewPage() {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const navigate = useNavigate();
+  const cameFromDashboard = state?.from === '/dashboard';
 
   const slug = pathname.split('/').filter(Boolean).pop() || '';
   const config = REPORT_CONFIGS[slug];
@@ -396,10 +397,10 @@ export default function ReportViewPage() {
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => navigate('/reports')}
+          onClick={() => navigate(cameFromDashboard ? '/dashboard' : '/reports')}
           icon={<ArrowLeft size={16} />}
         >
-          Back to Reports
+          {cameFromDashboard ? 'Back to Dashboard' : 'Back to Reports'}
         </Button>
         <ReportExportButton
           data={tableData}
