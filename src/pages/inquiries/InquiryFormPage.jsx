@@ -38,7 +38,7 @@ import {
   IconUserCheck,
   IconView,
 } from '../../constants/icons';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 
 import {
@@ -291,6 +291,8 @@ function formatAllowedExtensions(docType, sep = ', ') {
 
 export default function InquiryFormPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnPath = location.state?.from;
   const { id } = useParams();
   const isEdit = Boolean(id);
 
@@ -1877,7 +1879,9 @@ export default function InquiryFormPage() {
   }
 
   function handleCancel() {
-    if (window.history.state && window.history.state.idx > 0) {
+    if (returnPath) {
+      navigate(returnPath);
+    } else if (window.history.state && window.history.state.idx > 0) {
       navigate(-1);
     } else {
       navigate('/inquiries');
@@ -2164,7 +2168,7 @@ export default function InquiryFormPage() {
             icon={IconBack}
             onClick={handleCancel}
           >
-            Back to Inquiries
+            {returnPath === '/dashboard' ? 'Back to Dashboard' : 'Back to Inquiries'}
           </Button>
         }
         actions={

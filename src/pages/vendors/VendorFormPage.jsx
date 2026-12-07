@@ -12,7 +12,7 @@
  */
 
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   IconAttachment,
@@ -315,6 +315,8 @@ function validateAll(form) {
 
 export default function VendorFormPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnPath = location.state?.from;
   const { id } = useParams();
   const isEdit = Boolean(id);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -810,7 +812,7 @@ export default function VendorFormPage() {
     if (isEdit && id) {
       navigate(`/vendors/${id}`);
     } else {
-      navigate('/vendors');
+      navigate(returnPath || '/vendors');
     }
   }
 
@@ -994,7 +996,11 @@ export default function VendorFormPage() {
             icon={IconBack}
             onClick={handleCancel}
           >
-            {isEdit ? 'Back to Vendor' : 'Back to Vendors'}
+            {isEdit
+              ? 'Back to Vendor'
+              : returnPath === '/dashboard'
+                ? 'Back to Dashboard'
+                : 'Back to Vendors'}
           </Button>
         }
       />
