@@ -24,6 +24,7 @@ import {
   IconUpload,
   IconAdd,
   IconFileText,
+  IconFileCheck,
   IconWarning,
   IconQuotation,
   IconChevronDown,
@@ -60,6 +61,7 @@ import AddNegotiationModal from './components/AddNegotiationModal';
 import EditNegotiationModal from './components/EditNegotiationModal';
 import UploadDocumentModal from './components/UploadDocumentModal';
 import SendQuotationMailModal from './components/SendQuotationMailModal';
+import LetterHeaderModal from './components/LetterHeaderModal';
 import useColumnResize from '../../hooks/useColumnResize';
 
 const documentColumnHelper = createColumnHelper();
@@ -192,7 +194,27 @@ export default function QuotationViewPage() {
     }
   };
 
+  // Sort documents newest-first (by uploadedAt / uploadedOn, then id descending)
+  const documentsData = useMemo(() => {
+    const docs = quotation?.documents || [];
+    return [...docs].sort((a, b) => {
+      const tA = new Date(a.uploadedAt || a.uploadedOn || 0).getTime();
+      const tB = new Date(b.uploadedAt || b.uploadedOn || 0).getTime();
+      if (tB !== tA) return tB - tA;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
+  }, [quotation?.documents]);
+
+  const isGeneratedQuotationPdf = (doc) =>
+    String(doc?.documentTypeCode || '').toUpperCase() === 'QUOTATION_PDF' ||
+    String(doc?.documentType || doc?.documentTypeName || '').toLowerCase() === 'quotation pdf';
+
   // TanStack Table columns definition for Documents tab with column resizing
+  const newestQuotationPdfId = useMemo(() => {
+    const newestPdf = documentsData.find(isGeneratedQuotationPdf);
+    return newestPdf?.id ?? null;
+  }, [documentsData]);
+
   const documentColumns = useMemo(() => {
     return [
       documentColumnHelper.accessor('fileName', {
@@ -201,25 +223,52 @@ export default function QuotationViewPage() {
         minSize: 180,
         cell: (info) => {
           const doc = info.row.original;
+          const isQuotationPdf = isGeneratedQuotationPdf(doc);
+          const isCurrentPdf = isQuotationPdf && newestQuotationPdfId !== null && doc.id === newestQuotationPdfId;
           return (
             <div className="flex items-center gap-2 min-w-0">
-              <IconFileText size={16} className="text-primary shrink-0" />
+              {isQuotationPdf ? (
+                <IconFileCheck size={16} className="text-primary shrink-0" title="Generated Quotation PDF" />
+              ) : (
+                <IconFileText size={16} className="text-primary shrink-0" />
+              )}
               <span className="font-semibold text-xs text-primary truncate hover:underline cursor-pointer" title={doc.fileName}>
                 {doc.fileName}
               </span>
+              {isCurrentPdf && (
+                <Badge variant="success" size="sm">Current</Badge>
+              )}
             </div>
           );
         },
       }),
       documentColumnHelper.accessor('documentType', {
         header: 'DOCUMENT TYPE',
-        size: 160,
+        size: 150,
         minSize: 120,
-        cell: (info) => (
-          <Badge variant="neutral" size="sm">
-            {info.getValue() || 'Document'}
-          </Badge>
-        ),
+        cell: (info) => {
+          const doc = info.row.original;
+          const isQuotationPdf = isGeneratedQuotationPdf(doc);
+          return (
+            <Badge variant={isQuotationPdf ? 'info' : 'neutral'} size="sm">
+              {info.getValue() || 'Document'}
+            </Badge>
+          );
+        },
+      }),
+      documentColumnHelper.display({
+        id: 'source',
+        header: 'SOURCE',
+        size: 110,
+        minSize: 90,
+        cell: (info) => {
+          const isQuotationPdf = isGeneratedQuotationPdf(info.row.original);
+          return (
+            <Badge variant={isQuotationPdf ? 'primary' : 'neutral'} size="sm">
+              {isQuotationPdf ? 'Generated' : 'Uploaded'}
+            </Badge>
+          );
+        },
       }),
       documentColumnHelper.accessor('revisionNo', {
         header: 'REVISION',
@@ -282,9 +331,7 @@ export default function QuotationViewPage() {
         },
       }),
     ];
-  }, [downloadingDocId]);
-
-  const documentsData = useMemo(() => quotation?.documents || [], [quotation?.documents]);
+  }, [downloadingDocId, newestQuotationPdfId]);
 
   const documentsTable = useReactTable({
     data: documentsData,
@@ -660,6 +707,9 @@ export default function QuotationViewPage() {
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isMailModalOpen, setIsMailModalOpen] = useState(false);
   const [isConfirmApprovalOpen, setIsConfirmApprovalOpen] = useState(false);
+  const [isLetterHeaderModalOpen, setIsLetterHeaderModalOpen] = useState(false);
+  const [letterHeaderSaved, setLetterHeaderSaved] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   // Active Tab: 'overview' | 'revisions' | 'negotiation' | 'documents' | 'mail'
   const [activeTab, setActiveTab] = useState('overview');
@@ -758,6 +808,42 @@ export default function QuotationViewPage() {
 
   const isDraftQuotation =
     String(quotation?.status || activeRevision?.status || '').trim().toLowerCase() === 'draft';
+
+  const activeRevisionId = activeRevision?.revisionId || activeRevision?.id || null;
+
+  useEffect(() => {
+    if (!activeRevisionId) {
+      setLetterHeaderSaved(false);
+      return;
+    }
+    let isMounted = true;
+    quotationService
+      .getRevisionLetterHeader(activeRevisionId)
+      .then((data) => {
+        if (isMounted) setLetterHeaderSaved(Boolean(data?.isSaved));
+      })
+      .catch(() => {
+        if (isMounted) setLetterHeaderSaved(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [activeRevisionId]);
+
+  const handleGeneratePdf = async () => {
+    if (!activeRevisionId) return;
+    setIsGeneratingPdf(true);
+    try {
+      await quotationService.generateRevisionPdf(activeRevisionId);
+      toast.success('Quotation PDF generated and saved to Documents.');
+      await handleRefreshDetail();
+      setActiveTab('documents');
+    } catch (err) {
+      toast.error(err?.detail || err?.message || 'Failed to generate quotation PDF');
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
 
   const displayedItems = useMemo(() => {
     if (isViewingLatestRev) {
@@ -1086,6 +1172,32 @@ export default function QuotationViewPage() {
                 {isDraftQuotation ? 'Edit Draft' : 'New Revision'}
               </Button>
             )}
+
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!activeRevisionId}
+              onClick={() => setIsLetterHeaderModalOpen(true)}
+              icon={<IconFileText size={14} />}
+              title="Edit letter text and preview/print quotation PDF"
+            >
+              Print / Preview
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!activeRevisionId || !letterHeaderSaved || isGeneratingPdf}
+              onClick={handleGeneratePdf}
+              icon={<IconFileCheck size={14} />}
+              title={
+                letterHeaderSaved
+                  ? 'Generate and save Quotation PDF to Documents'
+                  : 'Save the Letter Header first via Print / Preview before generating PDF'
+              }
+            >
+              {isGeneratingPdf ? 'Generating...' : 'Generate PDF'}
+            </Button>
 
             <Button
               variant="secondary"
@@ -1528,8 +1640,14 @@ export default function QuotationViewPage() {
                         <Td className="text-xs align-top">
                           <div className="font-bold text-heading">{item.productName}</div>
                           <div className="font-mono text-2xs text-primary font-medium">
-                            {item.itemCode || 'ITM'} · {item.variantName}
+                            {item.itemCode || 'ITM'} · {item.isCustomSize && item.customSize ? `Custom: ${item.customSize}` : item.variantName}
+                            {item.hsnCode ? ` · HSN: ${item.hsnCode}` : ''}
                           </div>
+                          {item.accessoryName && item.accessoryRate !== null && item.accessoryRate !== undefined && (
+                            <div className="text-3xs text-text-muted mt-0.5">
+                              Accessory: <span className="font-medium text-heading">{item.accessoryName}</span> ({formatCurrency(item.accessoryRate, quotation.currency)}/ea, shown separately, not in total)
+                            </div>
+                          )}
                           {item.technicalDetails && (
                             <div className="text-3xs text-text-muted truncate max-w-sm" title={item.technicalDetails}>
                               {item.technicalDetails}
@@ -2080,6 +2198,15 @@ export default function QuotationViewPage() {
         isOpen={isMailModalOpen}
         onClose={() => setIsMailModalOpen(false)}
         quotation={enhancedQuotation || quotation}
+      />
+
+      <LetterHeaderModal
+        isOpen={isLetterHeaderModalOpen}
+        onClose={() => setIsLetterHeaderModalOpen(false)}
+        revisionId={activeRevisionId}
+        revisionNo={activeRevision?.revisionNo ?? selectedRevNo}
+        quotationNo={quotation?.quotationNo}
+        onSaved={(saved) => setLetterHeaderSaved(Boolean(saved?.isSaved ?? true))}
       />
 
       <ConfirmModal

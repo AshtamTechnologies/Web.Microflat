@@ -100,6 +100,8 @@ import * as realInquiries from './inquiries/inquiryService';
 import * as mockInquiries from './inquiries/inquiryService.mock';
 
 import * as realReports from './reports/reportService';
+import * as realProformaInvoices from './proformaInvoices/proformaInvoiceService';
+import * as realExportRegistrations from './exportRegistrations/exportRegistrationService';
 
 const useMock = import.meta.env.VITE_USE_MOCK_API === 'true';
 
@@ -138,4 +140,6 @@ export { geographyService };
 export { meetingsService };
 export { projectService };
 export const reportService = realReports;
+export const proformaInvoiceService = realProformaInvoices;
+export const exportRegistrationService = realExportRegistrations;
 export const isMockApi = useMock;

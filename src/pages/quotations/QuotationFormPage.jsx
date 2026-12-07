@@ -245,6 +245,11 @@ export default function QuotationFormPage() {
   const [drawerStandard, setDrawerStandard] = useState('');
   const [drawerGrade, setDrawerGrade] = useState('');
   const [drawerVariant, setDrawerVariant] = useState('');
+  const [drawerIsCustomSize, setDrawerIsCustomSize] = useState(false);
+  const [drawerCustomSize, setDrawerCustomSize] = useState('');
+  const [drawerHsnCode, setDrawerHsnCode] = useState('');
+  const [drawerAccessoryName, setDrawerAccessoryName] = useState('');
+  const [drawerAccessoryRate, setDrawerAccessoryRate] = useState('');
   const [drawerQty, setDrawerQty] = useState('1');
   const [drawerRate, setDrawerRate] = useState('');
   const [drawerRateSource, setDrawerRateSource] = useState('Manual');
@@ -578,11 +583,22 @@ export default function QuotationFormPage() {
           productId: it.productId || catProd?.productId || catProd?.id || null,
           productName: it.productName || catProd?.productName || it.itemName || 'Product',
           variantId: it.variantId || it.productVariantId || '',
+          productVariantId: it.productVariantId || it.variantId || null,
           variantName: it.variantName || catVar?.variantName || 'Standard Size',
+          standardId: it.standardId || inqProd?.standardId || firstCandidate?.standardId || null,
           standards: resolvedStd,
           standardCode: resolvedStd,
+          gradeId: it.gradeId || inqProd?.gradeId || firstCandidate?.gradeId || null,
           grade: resolvedGrade,
           gradeCode: resolvedGrade,
+          isCustomSize: Boolean(it.isCustomSize ?? inqProd?.isCustomSize),
+          customSize: it.customSize || inqProd?.customSize || '',
+          hsnCode: it.hsnCode || '',
+          accessoryName: it.accessoryName || '',
+          accessoryRate:
+            it.accessoryRate !== undefined && it.accessoryRate !== null && it.accessoryRate !== ''
+              ? Number(it.accessoryRate)
+              : null,
           itemCode: it.itemCode || it.productCode || catVar?.variantCode || '—',
           flatness: it.flatness ?? it.Flatness ?? '',
           technicalDetails: it.technicalDetails || it.specification || '',
@@ -1539,6 +1555,11 @@ export default function QuotationFormPage() {
     setDrawerStandard('');
     setDrawerGrade('');
     setDrawerVariant('');
+    setDrawerIsCustomSize(false);
+    setDrawerCustomSize('');
+    setDrawerHsnCode('');
+    setDrawerAccessoryName('');
+    setDrawerAccessoryRate('');
     setDrawerQty('1');
     setDrawerRate('');
     setDrawerRateSource('Manual');
@@ -1627,6 +1648,15 @@ export default function QuotationFormPage() {
     setDrawerStandard(resolvedStandard);
     setDrawerGrade(resolvedGrade);
     setDrawerVariant(resolvedVariant);
+    setDrawerIsCustomSize(Boolean(item.isCustomSize));
+    setDrawerCustomSize(item.customSize || '');
+    setDrawerHsnCode(item.hsnCode || '');
+    setDrawerAccessoryName(item.accessoryName || '');
+    setDrawerAccessoryRate(
+      item.accessoryRate !== undefined && item.accessoryRate !== null && item.accessoryRate !== ''
+        ? String(item.accessoryRate)
+        : ''
+    );
     setDrawerQty(String(item.quantity || 1));
     setDrawerRate(String(item.rate || 0));
     setDrawerRateSource(item.rateSource || 'Manual');
@@ -1648,6 +1678,9 @@ export default function QuotationFormPage() {
       mergedCatalogProducts.find((p) => String(p.id) === String(prodId)) || null;
     if (prod && !drawerCategory && prod.categoryId) {
       setDrawerCategory(String(prod.categoryId));
+    }
+    if (prod?.hsnCode) {
+      setDrawerHsnCode(String(prod.hsnCode));
     }
     const std = prod?.primaryStandard || (prod?.standards && prod.standards[0]?.standardCode) || prod?.primaryStandardCode || (prod?.supportedStandards && prod.supportedStandards[0]) || 'IS-7327-2003';
     const grd = String(std).toUpperCase().includes('GGG') ? 'Grade AA' : 'Grade 0';
@@ -1893,6 +1926,55 @@ export default function QuotationFormPage() {
       return;
     }
 
+    if (drawerIsCustomSize && !drawerCustomSize.trim()) {
+      toast.error('Custom size is required when Custom Size is checked.');
+      return;
+    }
+
+    const trimmedAccessoryName = drawerAccessoryName.trim();
+    const hasAccessoryRate = drawerAccessoryRate !== '' && drawerAccessoryRate !== null && drawerAccessoryRate !== undefined;
+    if ((trimmedAccessoryName && !hasAccessoryRate) || (!trimmedAccessoryName && hasAccessoryRate)) {
+      toast.error('Accessory Name and Accessory Rate must both be filled together.');
+      return;
+    }
+    if (hasAccessoryRate && (isNaN(Number(drawerAccessoryRate)) || Number(drawerAccessoryRate) < 0)) {
+      toast.error('Accessory Rate must be 0 or greater.');
+      return;
+    }
+
+    const matchedStandardObj =
+      (activeProductObj?.standards || []).find(
+        (s) => String(s.standardCode || s.id || s.standardId).toLowerCase() === String(effectiveDrawerStandard || '').toLowerCase()
+      ) ||
+      (standardsList || []).find(
+        (s) => String(s.standardCode || s.id).toLowerCase() === String(effectiveDrawerStandard || '').toLowerCase()
+      ) ||
+      (gradeMapping || []).find(
+        (m) => String(m.standardCode || m.standardId).toLowerCase() === String(effectiveDrawerStandard || '').toLowerCase()
+      );
+    const resolvedStandardId =
+      matchedStandardObj?.standardId ||
+      matchedStandardObj?.id ||
+      (editingIndex !== null ? formData.items[editingIndex]?.standardId || null : null);
+
+    const matchedStdMapping = (gradeMapping || []).find(
+      (m) =>
+        String(m.standardCode || '').toLowerCase() === String(effectiveDrawerStandard || '').toLowerCase() ||
+        (resolvedStandardId && String(m.standardId) === String(resolvedStandardId))
+    );
+    const matchedGradeObj =
+      (matchedStdMapping?.grades || []).find(
+        (g) => normalizeGradeCode(g.gradeCode) === normalizeGradeCode(effectiveDrawerGrade)
+      ) ||
+      (lookups?.grades || []).find(
+        (g) => normalizeGradeCode(g.gradeCode || g.name) === normalizeGradeCode(effectiveDrawerGrade)
+      );
+    const resolvedGradeId =
+      matchedGradeObj?.gradeId ||
+      matchedGradeObj?.id ||
+      activeVariantObj?.gradeId ||
+      (editingIndex !== null ? formData.items[editingIndex]?.gradeId || null : null);
+
     const defaultDesc = buildCatalogProductDescription(activeProductObj, activeVariantObj);
     const matchedTaxObj = singleProductTaxOptions.find(
       (o) => String(o.value) === String(drawerTaxConfigDetailId) || (o.taxConfigDetailId && String(o.taxConfigDetailId) === String(drawerTaxConfigDetailId))
@@ -1905,11 +1987,19 @@ export default function QuotationFormPage() {
       productId: activeProductObj?.productId || activeProductObj?.id || 'prod-custom',
       productName: activeProductObj?.productName || 'Custom Product',
       variantId: activeVariantObj?.id || activeVariantObj?.productVariantId || '',
+      productVariantId: activeVariantObj?.id || activeVariantObj?.productVariantId || null,
       variantName: activeVariantObj?.variantName || activeVariantObj?.name || 'Standard Variant',
+      standardId: resolvedStandardId || null,
       standards: effectiveDrawerStandard,
       standardCode: effectiveDrawerStandard,
+      gradeId: resolvedGradeId || null,
       grade: effectiveDrawerGrade,
       gradeCode: effectiveDrawerGrade,
+      isCustomSize: Boolean(drawerIsCustomSize),
+      customSize: drawerIsCustomSize ? drawerCustomSize.trim() : '',
+      hsnCode: drawerHsnCode.trim(),
+      accessoryName: trimmedAccessoryName,
+      accessoryRate: hasAccessoryRate ? Number(drawerAccessoryRate) : null,
       flatness: drawerCalculatedFlatness !== '—'
         ? drawerCalculatedFlatness
         : (editingIndex !== null ? formData.items[editingIndex]?.flatness || '' : ''),
@@ -2587,8 +2677,14 @@ export default function QuotationFormPage() {
                             {item.productName}
                           </div>
                           <div className="font-mono text-2xs text-primary font-medium truncate">
-                            {item.itemCode || 'ITM'} · {item.variantName}
+                            {item.itemCode || 'ITM'} · {item.isCustomSize && item.customSize ? `Custom: ${item.customSize}` : item.variantName}
+                            {item.hsnCode ? ` · HSN: ${item.hsnCode}` : ''}
                           </div>
+                          {item.accessoryName && item.accessoryRate !== null && item.accessoryRate !== undefined && (
+                            <div className="text-3xs text-text-muted mt-0.5">
+                              Accessory: <span className="font-medium text-heading">{item.accessoryName}</span> ({formatCurrency(item.accessoryRate, formData.currency)}/ea, shown separately, not in total)
+                            </div>
+                          )}
                           {item.technicalDetails && (
                             <div className="text-3xs text-text-muted truncate max-w-sm" title={item.technicalDetails}>
                               {item.technicalDetails}
@@ -3062,23 +3158,55 @@ export default function QuotationFormPage() {
             />
           </div>
 
-          {/* Row 3: Size / Variant & Item Code */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <SearchableSelect
-              label="Size / Variant"
-              required
-              options={variantOptions}
-              value={drawerVariant}
-              placeholder={activeProductObj ? '-- Choose Size / Variant --' : 'Select product first'}
-              disabled={!activeProductObj}
-              onChange={(e) => handleDrawerVariantChange(e.target.value)}
-            />
+          {/* Row 3: Size / Variant (+ Custom Size toggle) & Item Code */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+            <div className="space-y-2">
+              <SearchableSelect
+                label="Size / Variant"
+                required
+                options={variantOptions}
+                value={drawerVariant}
+                placeholder={activeProductObj ? '-- Choose Size / Variant --' : 'Select product first'}
+                disabled={!activeProductObj}
+                onChange={(e) => handleDrawerVariantChange(e.target.value)}
+              />
+              <label className="flex items-center gap-2 text-xs font-semibold text-heading cursor-pointer select-none pt-0.5">
+                <Checkbox
+                  checked={drawerIsCustomSize}
+                  onChange={(e) => setDrawerIsCustomSize(e.target.checked)}
+                />
+                <span>Custom Size</span>
+              </label>
+            </div>
 
             <Input
               label="Item Code"
               disabled
               value={drawerCalculatedItemCode}
               hint="Automatically assigned from catalog variant & grade"
+            />
+          </div>
+
+          {/* Row 3b: Custom Size (when checked) & HSN Code */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+            {drawerIsCustomSize && (
+              <Input
+                label="Custom Size"
+                placeholder="e.g. 750 x 500 x 100 mm"
+                maxLength={200}
+                required
+                value={drawerCustomSize}
+                onChange={(e) => setDrawerCustomSize(e.target.value)}
+              />
+            )}
+
+            <Input
+              label="HSN Code"
+              placeholder="e.g. 68029300"
+              maxLength={20}
+              value={drawerHsnCode}
+              onChange={(e) => setDrawerHsnCode(e.target.value)}
+              hint="Printed with GST on the quotation PDF"
             />
           </div>
 
@@ -3145,6 +3273,36 @@ export default function QuotationFormPage() {
                 setDrawerTax(matched ? matched.taxPercent : 0);
               }}
             />
+          </div>
+
+          {/* Accessory (Optional — Shown separately, not in total) */}
+          <div className="rounded-xl border border-border bg-surface/30 p-3 space-y-2.5">
+            <div className="space-y-0.5">
+              <div className="text-2xs font-bold text-heading uppercase tracking-wider">
+                Accessory (Optional)
+              </div>
+              <div className="text-3xs text-text-muted">
+                Shown separately on PDF — not added to line total
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Input
+                label="Accessory Name"
+                placeholder="e.g. M.S. Stand with lev. Screws"
+                maxLength={200}
+                value={drawerAccessoryName}
+                onChange={(e) => setDrawerAccessoryName(e.target.value)}
+              />
+              <Input
+                label={`Accessory Rate (${formData.currency}/each)`}
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0.00"
+                value={drawerAccessoryRate}
+                onChange={(e) => setDrawerAccessoryRate(e.target.value)}
+              />
+            </div>
           </div>
 
           {/* Read-Only Technical Details Card */}

@@ -286,7 +286,7 @@ export default function ReportFilterBar({
                   </span>
                 )}
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                  <div className="w-full sm:w-36 min-w-[130px]">
+                  <div className="w-full sm:w-44 min-w-[170px]">
                     <DatePicker
                       id={`filter-${fromKey}`}
                       size="sm"
@@ -299,7 +299,7 @@ export default function ReportFilterBar({
                     />
                   </div>
                   <span className="text-text-muted text-xs hidden sm:inline">to</span>
-                  <div className="w-full sm:w-36 min-w-[130px]">
+                  <div className="w-full sm:w-44 min-w-[170px]">
                     <DatePicker
                       id={`filter-${toKey}`}
                       size="sm"

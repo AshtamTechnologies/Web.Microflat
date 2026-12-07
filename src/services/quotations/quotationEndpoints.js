@@ -32,6 +32,11 @@ export const QUOTATION_ENDPOINTS = {
   REVISIONS: (id) => `/api/quotations/${cleanId(id)}/revisions`,
   REVISION_BY_ID: (revId) => `/api/quotation-revisions/${cleanId(revId)}`,
 
+  // Print & PDF (Letter Header + Preview + Generate)
+  LETTER_HEADER: (revId) => `/api/quotation-revisions/${cleanId(revId)}/letter-header`,
+  PDF_PREVIEW: (revId) => `/api/quotation-revisions/${cleanId(revId)}/pdf/preview`,
+  GENERATE_PDF: (revId) => `/api/quotation-revisions/${cleanId(revId)}/pdf`,
+
   // Negotiations
   QUOTATION_NEGOTIATIONS: (id) => `/api/quotations/${cleanId(id)}/negotiations`,
   REVISION_NEGOTIATIONS: (revId) => `/api/quotation-revisions/${cleanId(revId)}/negotiations`,
