@@ -36,6 +36,7 @@ export default function DocumentUploader({
   docTypeLabel = 'Document Type',
   moduleFilter = '', // e.g. 'PO', 'VENDOR', 'INQUIRY', 'SALES_ORDER'
   options = null, // Optional explicit options override (e.g. from lookups)
+  excludeDocTypeCodes = [], // Optional list of documentTypeCode / typeCode values to hide
   selectedDocTypeId,
   onDocTypeChange,
   defaultDocTypeKeyword = '', // e.g. 'PO' or 'Quotation'
@@ -88,9 +89,16 @@ export default function DocumentUploader({
 
     // 2. Strict module filtering (e.g. for PO, only show PO module document types)
     let filteredList = activeList;
+    if (Array.isArray(excludeDocTypeCodes) && excludeDocTypeCodes.length > 0) {
+      const excludedSet = new Set(excludeDocTypeCodes.map((c) => String(c).toUpperCase().trim()));
+      filteredList = filteredList.filter((dt) => {
+        const code = String(dt.documentTypeCode || dt.typeCode || dt.code || '').toUpperCase().trim();
+        return !code || !excludedSet.has(code);
+      });
+    }
     if (moduleFilter) {
       const filterLower = String(moduleFilter).toLowerCase().trim();
-      filteredList = activeList.filter((dt) => {
+      filteredList = filteredList.filter((dt) => {
         const mCode = String(dt.moduleCode || '').toLowerCase().trim();
         const mId = String(dt.moduleId || '').trim();
         const matchedMod = (modules || []).find(

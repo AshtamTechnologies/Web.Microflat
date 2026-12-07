@@ -11,6 +11,7 @@ import {
   quotationListItemFromApi,
   quotationDetailFromApi,
   quotationNegotiationFromApi,
+  quotationDocumentFromApi,
   buildCreateQuotationPayload,
   buildUpdateQuotationPayload,
   buildPoReceivedFormData,
@@ -544,6 +545,69 @@ export async function getPoPendingSalesOrderQuotations(assignedToUserId) {
       ? response.data.map(quotationListItemFromApi).filter(Boolean)
       : [];
     return items;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+/**
+ * 22. Get letter header for a quotation revision
+ * GET /api/quotation-revisions/{id}/letter-header
+ * @param {number|string} revId
+ */
+export async function getRevisionLetterHeader(revId) {
+  try {
+    const validId = cleanId(revId);
+    const response = await axiosInstance.get(QUOTATION_ENDPOINTS.LETTER_HEADER(validId));
+    return response.data;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+/**
+ * 23. Save letter header for a quotation revision
+ * PUT /api/quotation-revisions/{id}/letter-header
+ * @param {number|string} revId
+ * @param {Object} payload
+ */
+export async function saveRevisionLetterHeader(revId, payload) {
+  try {
+    const validId = cleanId(revId);
+    const response = await axiosInstance.put(QUOTATION_ENDPOINTS.LETTER_HEADER(validId), payload);
+    return response.data;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+/**
+ * 24. Preview quotation PDF inline (returns Blob)
+ * GET /api/quotation-revisions/{id}/pdf/preview
+ * @param {number|string} revId
+ */
+export async function previewRevisionPdf(revId) {
+  try {
+    const validId = cleanId(revId);
+    const response = await axiosInstance.get(QUOTATION_ENDPOINTS.PDF_PREVIEW(validId), {
+      responseType: 'blob',
+    });
+    return response.data;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+/**
+ * 25. Generate & save quotation PDF to revision documents
+ * POST /api/quotation-revisions/{id}/pdf
+ * @param {number|string} revId
+ */
+export async function generateRevisionPdf(revId) {
+  try {
+    const validId = cleanId(revId);
+    const response = await axiosInstance.post(QUOTATION_ENDPOINTS.GENERATE_PDF(validId));
+    return quotationDocumentFromApi(response.data);
   } catch (err) {
     throw normalizeApiError(err);
   }

@@ -36,7 +36,17 @@ export function quotationLineItemFromApi(dto = {}) {
     categoryId: dto.categoryId || dto.CategoryId || null,
     categoryName: dto.categoryName || dto.CategoryName || '',
     variantId: dto.variantId || dto.productVariantId || dto.VariantId || null,
+    productVariantId: dto.productVariantId || dto.variantId || dto.VariantId || null,
+    variantCode: dto.variantCode || dto.VariantCode || '',
     variantName: dto.variantName || dto.VariantName || '',
+    isCustomSize: Boolean(dto.isCustomSize ?? dto.IsCustomSize),
+    customSize: dto.customSize || dto.CustomSize || '',
+    hsnCode: dto.hsnCode || dto.HsnCode || '',
+    accessoryName: dto.accessoryName || dto.AccessoryName || '',
+    accessoryRate:
+      dto.accessoryRate !== undefined && dto.accessoryRate !== null && dto.accessoryRate !== ''
+        ? Number(dto.accessoryRate)
+        : null,
     standardCode: dto.standardCode || dto.standards || dto.StandardCode || '',
     standards: dto.standards || dto.standardCode || dto.StandardCode || '',
     standardId: dto.standardId || dto.StandardId || null,
@@ -504,22 +514,46 @@ function formatDeliveryTerms(value) {
 }
 
 /**
+ * Maps a single frontend line item into the API request shape for create/update.
+ */
+function mapLineItemToPayload(item, includeId) {
+  const variantId = item.productVariantId || item.variantId;
+  const isCustomSize = Boolean(item.isCustomSize);
+  const accessoryName = item.accessoryName ? String(item.accessoryName).trim().slice(0, 200) : null;
+  const hasAccessoryRate =
+    item.accessoryRate !== '' &&
+    item.accessoryRate !== null &&
+    item.accessoryRate !== undefined &&
+    !isNaN(Number(item.accessoryRate));
+
+  return {
+    id: includeId && item.quotationLineItemId ? cleanId(item.quotationLineItemId) : null,
+    productId: item.productId ? cleanId(item.productId) : null,
+    description: item.description || item.specification || item.productName || '',
+    productVariantId: variantId ? cleanId(variantId) : null,
+    standardId: item.standardId ? cleanId(item.standardId) : null,
+    gradeId: item.gradeId ? cleanId(item.gradeId) : null,
+    isCustomSize,
+    customSize: isCustomSize && item.customSize ? String(item.customSize).trim().slice(0, 200) : null,
+    hsnCode: item.hsnCode ? String(item.hsnCode).trim().slice(0, 20) : null,
+    accessoryName,
+    accessoryRate: hasAccessoryRate ? Number(item.accessoryRate) : null,
+    quantity: Number(item.quantity) || 1,
+    rate: Number(item.rate) || 0,
+    otherCharges: Number(item.otherCharges || item.lineCharges) || 0,
+    taxConfigDetailId: item.taxConfigDetailId ? cleanId(item.taxConfigDetailId) : null,
+    remarks: item.remarks || null,
+    options: Array.isArray(item.options) ? item.options : [],
+  };
+}
+
+/**
  * Builds payload for POST /api/quotations (Create Rev 0)
  * Per Guide §5.4f.1
  */
 export function buildCreateQuotationPayload(formValues = {}) {
   const lineItems = Array.isArray(formValues.items) && formValues.items.length > 0
-    ? formValues.items.map((item) => ({
-      id: null,
-      productId: item.productId ? cleanId(item.productId) : null,
-      description: item.description || item.specification || item.productName || '',
-      quantity: Number(item.quantity) || 1,
-      rate: Number(item.rate) || 0,
-      otherCharges: Number(item.otherCharges || item.lineCharges) || 0,
-      taxConfigDetailId: item.taxConfigDetailId ? cleanId(item.taxConfigDetailId) : null,
-      remarks: item.remarks || null,
-      options: Array.isArray(item.options) ? item.options : [],
-    }))
+    ? formValues.items.map((item) => mapLineItemToPayload(item, false))
     : null; // null copies the inquiry lines automatically per §5.4f.1
 
   const taxes = Array.isArray(formValues.taxes)
@@ -552,17 +586,7 @@ export function buildCreateQuotationPayload(formValues = {}) {
  */
 export function buildUpdateQuotationPayload(formValues = {}) {
   const lineItems = Array.isArray(formValues.items)
-    ? formValues.items.map((item) => ({
-      id: item.quotationLineItemId ? cleanId(item.quotationLineItemId) : null,
-      productId: item.productId ? cleanId(item.productId) : null,
-      description: item.description || item.specification || item.productName || '',
-      quantity: Number(item.quantity) || 1,
-      rate: Number(item.rate) || 0,
-      otherCharges: Number(item.otherCharges || item.lineCharges) || 0,
-      taxConfigDetailId: item.taxConfigDetailId ? cleanId(item.taxConfigDetailId) : null,
-      remarks: item.remarks || null,
-      options: Array.isArray(item.options) ? item.options : [],
-    }))
+    ? formValues.items.map((item) => mapLineItemToPayload(item, true))
     : null;
 
   const taxes = Array.isArray(formValues.taxes)

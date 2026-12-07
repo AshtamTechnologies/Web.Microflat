@@ -562,6 +562,12 @@ export default function DeliveryTermsPage() {
         }
       >
         <form onSubmit={handleFormSubmit} className="space-y-4 py-1 text-left">
+          {Boolean(editingTerm?.isUsed) && (
+            <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-xs text-heading">
+              This term is used in quotations. To change the text, deactivate it and add a new term.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Term Code */}
             <div>
@@ -576,7 +582,7 @@ export default function DeliveryTermsPage() {
                 }}
                 error={formErrors.termCode}
                 required
-                disabled={isSubmitting}
+                disabled={isSubmitting || Boolean(editingTerm?.isUsed)}
                 autoFocus
               />
             </div>
@@ -594,7 +600,7 @@ export default function DeliveryTermsPage() {
                 }}
                 error={formErrors.termName}
                 required
-                disabled={isSubmitting}
+                disabled={isSubmitting || Boolean(editingTerm?.isUsed)}
               />
             </div>
           </div>
@@ -654,7 +660,7 @@ export default function DeliveryTermsPage() {
               onChange={(content) => setFormData((prev) => ({ ...prev, description: content }))}
               placeholder="Enter standard delivery clause, transport conditions, and freight terms…"
               minHeight="140px"
-              disabled={isSubmitting}
+              disabled={isSubmitting || Boolean(editingTerm?.isUsed)}
             />
           </div>
 

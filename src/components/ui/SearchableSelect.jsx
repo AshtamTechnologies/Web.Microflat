@@ -62,14 +62,25 @@ export default function SearchableSelect({
     if (triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect();
       const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
       // Allow dropdown to expand up to 280px minimum for readable content if trigger is narrower
       const dropdownWidth = Math.min(Math.max(rect.width, 260), viewportWidth - 24);
       const left = Math.max(12, Math.min(rect.left, viewportWidth - dropdownWidth - 12));
-      setCoords({
-        top: rect.bottom + 6,
-        left,
-        width: dropdownWidth,
-      });
+      const spaceBelow = viewportHeight - rect.bottom;
+      const openUpward = spaceBelow < 220 && rect.top > 220;
+      setCoords(
+        openUpward
+          ? {
+              bottom: viewportHeight - rect.top + 6,
+              left,
+              width: dropdownWidth,
+            }
+          : {
+              top: rect.bottom + 6,
+              left,
+              width: dropdownWidth,
+            }
+      );
     }
   }, []);
 
@@ -249,7 +260,9 @@ export default function SearchableSelect({
             ref={dropdownRef}
             style={{
               position: 'fixed',
-              top: `${coords.top}px`,
+              ...(coords.bottom !== undefined
+                ? { bottom: `${coords.bottom}px` }
+                : { top: `${coords.top}px` }),
               left: `${coords.left}px`,
               width: `${coords.width}px`,
               zIndex: 99999,

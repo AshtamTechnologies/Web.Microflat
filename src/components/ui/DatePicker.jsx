@@ -364,8 +364,8 @@ export default function DatePicker({
             }
           }}
           className={[
-            'w-full flex items-center justify-between rounded-control border bg-bg text-text text-left', size === 'sm' ? 'h-[var(--control-height-sm)] text-xs' : size === 'lg' ? 'h-[var(--control-height-lg)] text-base' : 'h-[var(--control-height-md)] text-sm',
-            'px-3 leading-snug cursor-pointer select-none transition-all duration-150',
+            'w-full flex items-center justify-between rounded-control border bg-bg text-text text-left', size === 'sm' ? 'h-[var(--control-height-sm)] text-xs px-2.5' : size === 'lg' ? 'h-[var(--control-height-lg)] text-base px-3' : 'h-[var(--control-height-md)] text-sm px-3',
+            'leading-snug cursor-pointer select-none transition-all duration-150',
             hasError
               ? 'border-danger focus:ring-danger/20 focus:border-danger'
               : isOpen
@@ -378,7 +378,7 @@ export default function DatePicker({
           aria-haspopup="dialog"
           aria-invalid={hasError ? 'true' : undefined}
         >
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className={`flex items-center ${size === 'sm' ? 'gap-2' : 'gap-2.5'} min-w-0 flex-1`}>
             <CalendarIcon
               size={16}
               className={`shrink-0 transition-colors ${
@@ -394,8 +394,8 @@ export default function DatePicker({
             )}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 ml-2">
-            {value && !disabled && (
+          {value && !disabled && (
+            <div className={`flex items-center gap-1 shrink-0 ${size === 'sm' ? 'ml-1' : 'ml-2'}`}>
               <span
                 role="button"
                 tabIndex={0}
@@ -408,8 +408,8 @@ export default function DatePicker({
               >
                 <X size={14} />
               </span>
-            )}
-          </div>
+            </div>
+          )}
         </button>
       </div>
 
