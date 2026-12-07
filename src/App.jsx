@@ -56,6 +56,10 @@ import SalesOrderFormPage from './pages/salesOrders/SalesOrderFormPage';
 import SalesOrderViewPage from './pages/salesOrders/SalesOrderViewPage';
 import { SalesOrdersProvider } from './context/SalesOrdersContext';
 
+import ProformaInvoicesPage from './pages/proformaInvoices/ProformaInvoicesPage';
+import ProformaInvoiceFormPage from './pages/proformaInvoices/ProformaInvoiceFormPage';
+import ExportRegistrationsPage from './pages/configuration/ExportRegistrationsPage';
+
 import ProjectsListPage from './pages/projects/ProjectsListPage';
 import ProjectFormPage from './pages/projects/ProjectFormPage';
 import ProjectDetailPage from './pages/projects/ProjectDetailPage';
@@ -333,6 +337,10 @@ export default function App() {
               <Route path="/sales-orders/:id" element={<SalesOrderViewPage />} />
               <Route path="/sales-orders/:id/edit" element={<SalesOrderFormPage />} />
 
+              {/* Proforma Invoice Routes */}
+              <Route path="/proforma-invoices" element={<ProformaInvoicesPage />} />
+              <Route path="/proforma-invoices/:id" element={<ProformaInvoiceFormPage />} />
+
               {/* Projects Routes */}
               <Route path="/projects" element={<ProjectsListPage />} />
               <Route path="/projects/new" element={<ProjectFormPage />} />
@@ -396,6 +404,7 @@ export default function App() {
               <Route path="/configuration/delivery-terms" element={<DeliveryTermsPage />} />
               <Route path="/configuration/notification-setup" element={<NotificationSetupPage />} />
               <Route path="/configuration/tax-configs" element={<TaxConfigsPage />} />
+              <Route path="/configuration/export-registrations" element={<ExportRegistrationsPage />} />
               <Route path="/configuration/process-flows" element={<ProcessFlowsPage />} />
               <Route path="/configuration/process-flows/:flowId" element={<ProcessFlowEditorPage />} />
             </Route>

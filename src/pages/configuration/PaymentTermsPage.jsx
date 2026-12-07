@@ -646,6 +646,12 @@ export default function PaymentTermsPage() {
             </div>
           )}
 
+          {Boolean(editingTerm?.isUsed) && (
+            <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-xs text-heading">
+              This term is used in quotations. To change the text, deactivate it and add a new term.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Term Code */}
             <Input
@@ -656,7 +662,7 @@ export default function PaymentTermsPage() {
               placeholder="e.g. 100-ADV, 30-DAYS, 50-50"
               required
               value={formData.termCode}
-              disabled={isSubmitting || isFetchingDetail}
+              disabled={isSubmitting || isFetchingDetail || Boolean(editingTerm?.isUsed)}
               onChange={(e) => {
                 const val = e.target.value.toUpperCase();
                 setFormData((prev) => ({ ...prev, termCode: val }));
@@ -711,7 +717,7 @@ export default function PaymentTermsPage() {
             placeholder="e.g. 100% Advance with Purchase Order, 30 Days Net Credit"
             required
             value={formData.termName}
-            disabled={isSubmitting || isFetchingDetail}
+            disabled={isSubmitting || isFetchingDetail || Boolean(editingTerm?.isUsed)}
             onChange={(e) => {
               const val = e.target.value;
               setFormData((prev) => ({ ...prev, termName: val }));
@@ -741,7 +747,7 @@ export default function PaymentTermsPage() {
               }}
               placeholder="Enter comprehensive payment condition clauses, milestones, bank guarantee terms..."
               minHeight="140px"
-              disabled={isSubmitting || isFetchingDetail}
+              disabled={isSubmitting || isFetchingDetail || Boolean(editingTerm?.isUsed)}
             />
             {formErrors.description && (
               <p className="mf-error mt-1 flex items-center gap-1 text-xs text-danger">

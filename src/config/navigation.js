@@ -52,6 +52,8 @@ import {
   IconCreditCard,
   IconChartBar,
   IconEmailTemplates, IconMyQueue,
+  IconFileText,
+  IconGlobe,
 } from '../constants/icons';
 
 /**
@@ -181,6 +183,12 @@ const navigation = [
         label: 'Sales Orders',
         icon: IconSalesOrder,
         path: '/sales-orders',
+        roles: ['ADMIN', 'MANAGER', 'USER', 'PROCUREMENT'],
+      },
+      {
+        label: 'Proforma Invoices',
+        icon: IconFileText,
+        path: '/proforma-invoices',
         roles: ['ADMIN', 'MANAGER', 'USER', 'PROCUREMENT'],
       },
       {
@@ -408,6 +416,12 @@ const navigation = [
             icon: IconTax,
             path: '/configuration/tax-configs',
             roles: ['ADMIN', 'MANAGER', 'USER', 'PROCUREMENT'],
+          },
+          {
+            label: 'Export Registrations',
+            icon: IconGlobe,
+            path: '/configuration/export-registrations',
+            roles: ['ADMIN'],
           },
           {
             label: 'Process Flows',

@@ -8,6 +8,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
 import {
+  IconAdd,
   IconBack,
   IconCheck,
   IconDelete,
@@ -20,6 +21,8 @@ import {
   IconSend,
   IconUpload,
 } from '../../constants/icons';
+import { proformaInvoiceService } from '../../services';
+import CreateProformaInvoiceModal from '../proformaInvoices/components/CreateProformaInvoiceModal';
 import {
   PageHeader,
   Card,
@@ -130,6 +133,31 @@ export default function SalesOrderViewPage() {
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isMailModalOpen, setIsMailModalOpen] = useState(false);
+  const [isCreatePiModalOpen, setIsCreatePiModalOpen] = useState(false);
+  const [proformaInvoices, setProformaInvoices] = useState([]);
+  const [isLoadingPis, setIsLoadingPis] = useState(false);
+
+  const loadOrderProformaInvoices = useCallback(async (ocId) => {
+    if (!ocId) return;
+    setIsLoadingPis(true);
+    try {
+      const data = await proformaInvoiceService.listProformaInvoices({
+        orderConfirmationId: ocId,
+        pageSize: 100,
+      });
+      setProformaInvoices(Array.isArray(data?.items) ? data.items : []);
+    } catch {
+      setProformaInvoices([]);
+    } finally {
+      setIsLoadingPis(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (order?.id) {
+      loadOrderProformaInvoices(order.id);
+    }
+  }, [order?.id, loadOrderProformaInvoices]);
 
   function handleDownloadDocument(doc) {
     if (doc?.downloadUrl && (doc.downloadUrl.startsWith('blob:') || doc.downloadUrl.startsWith('data:'))) {
@@ -214,6 +242,7 @@ export default function SalesOrderViewPage() {
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
+    { id: 'proformaInvoices', label: `Proforma Invoices (${proformaInvoices.length})` },
     { id: 'documents', label: `Documents (${order.documents?.length || 0})` },
     { id: 'mail', label: `Mail Log (${order.emailLogs?.length || 0})` },
   ];
@@ -762,6 +791,118 @@ export default function SalesOrderViewPage() {
         </div>
       )}
 
+      {/* ── TAB: PROFORMA INVOICES ── */}
+      {activeTab === 'proformaInvoices' && (
+        <Card className="p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-heading">Proforma Invoices</h3>
+              <p className="text-xs text-text-muted">
+                Installment or balance payment requests for this Order Confirmation.
+              </p>
+            </div>
+            {order.status === 'Confirmed' && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setIsCreatePiModalOpen(true)}
+                icon={<IconAdd size={15} />}
+              >
+                Create PI
+              </Button>
+            )}
+          </div>
+
+          {isLoadingPis ? (
+            <div className="py-8 text-center text-xs text-text-muted">
+              Loading Proforma Invoices...
+            </div>
+          ) : proformaInvoices.length === 0 ? (
+            <EmptyState
+              title="No Proforma Invoices yet"
+              description={
+                order.status === 'Confirmed'
+                  ? 'Click Create PI above to raise a pre-dispatch payment request.'
+                  : 'Order Confirmation must be Confirmed before creating a Proforma Invoice.'
+              }
+            />
+          ) : (
+            <TableContainer>
+              <thead>
+                <tr>
+                  <Th>PI No.</Th>
+                  <Th>Date</Th>
+                  <Th>Type</Th>
+                  <Th className="text-right">Total</Th>
+                  <Th className="text-right">Claimed</Th>
+                  <Th className="text-right">Received</Th>
+                  <Th>Status</Th>
+                  <Th className="text-right">Action</Th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {proformaInvoices.map((piRow) => (
+                  <tr key={piRow.id} className="hover:bg-surface/40 transition-colors text-xs">
+                    <Td className="font-mono font-bold text-primary">
+                      <Link to={`/proforma-invoices/${piRow.id}`} className="hover:underline">
+                        {piRow.proformaInvoiceNo}
+                      </Link>
+                    </Td>
+                    <Td className="font-mono text-text-muted">
+                      {piRow.proformaInvoiceDate ? formatDate(piRow.proformaInvoiceDate) : '—'}
+                    </Td>
+                    <Td>
+                      <Badge variant={piRow.invoiceType === 'Export' ? 'info' : 'neutral'} size="sm">
+                        {piRow.invoiceType}
+                      </Badge>
+                    </Td>
+                    <Td className="text-right font-mono">
+                      {formatCurrency(piRow.totalAmount || 0, piRow.currencyCode || 'INR')}
+                    </Td>
+                    <Td className="text-right font-mono font-semibold">
+                      {formatCurrency(piRow.claimAmount || 0, piRow.currencyCode || 'INR')}
+                      {piRow.claimPercent != null ? ` (${piRow.claimPercent}%)` : ''}
+                    </Td>
+                    <Td className="text-right font-mono">
+                      {piRow.receivedAmount != null ? (
+                        <Badge variant="success" size="sm">
+                          {formatCurrency(piRow.receivedAmount, piRow.currencyCode || 'INR')}
+                        </Badge>
+                      ) : (
+                        '—'
+                      )}
+                    </Td>
+                    <Td>
+                      <Badge
+                        variant={
+                          piRow.status === 'Issued'
+                            ? 'info'
+                            : piRow.status === 'Cancelled'
+                              ? 'danger'
+                              : 'neutral'
+                        }
+                        size="sm"
+                      >
+                        {piRow.status}
+                      </Badge>
+                    </Td>
+                    <Td className="text-right">
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => navigate(`/proforma-invoices/${piRow.id}`)}
+                      >
+                        Open
+                      </Button>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </TableContainer>
+          )}
+        </Card>
+      )}
+
       {/* ── TAB 2: DOCUMENTS ── */}
       {activeTab === 'documents' && (
         <Card
@@ -933,6 +1074,21 @@ export default function SalesOrderViewPage() {
         onClose={() => setIsStatusModalOpen(false)}
         order={order}
         onSuccess={reloadOrderDetail}
+      />
+
+      <CreateProformaInvoiceModal
+        isOpen={isCreatePiModalOpen}
+        onClose={() => setIsCreatePiModalOpen(false)}
+        orderConfirmationId={order.id}
+        orderConfirmationNo={order.orderConfirmationNo}
+        orderDate={order.orderConfirmationDate ? String(order.orderConfirmationDate).slice(0, 10) : ''}
+        onCreated={(created) => {
+          if (created?.id) {
+            navigate(`/proforma-invoices/${created.id}`);
+          } else {
+            loadOrderProformaInvoices(order.id);
+          }
+        }}
       />
 
       <UploadOrderDocumentModal

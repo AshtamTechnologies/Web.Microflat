@@ -144,6 +144,7 @@ export default function QuotationDocumentsSection({
             label="Select Document File"
             showDocTypeSelect={true}
             moduleFilter="QUOTATION"
+            excludeDocTypeCodes={['QUOTATION_PDF']}
             defaultDocTypeKeyword="Quotation"
             value={fileData}
             onChange={(val) => {

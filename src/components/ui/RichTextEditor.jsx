@@ -114,6 +114,7 @@ export default function RichTextEditor({
   disabled = false,
   className = '',
   minHeight = 'min-h-[160px]',
+  showColorPicker = true,
 }) {
   const isUpdatingFromEditorRef = useRef(false);
   const [isColorMenuOpen, setIsColorMenuOpen] = useState(false);
@@ -349,6 +350,7 @@ export default function RichTextEditor({
           </ToolbarButton>
 
           {/* Text Color Picker */}
+          {showColorPicker && (
           <div className="relative" ref={colorMenuRef}>
             <button
               type="button"
@@ -411,6 +413,7 @@ export default function RichTextEditor({
               </div>
             )}
           </div>
+          )}
 
           <div className="w-px h-4 bg-border mx-0.5" />
 
