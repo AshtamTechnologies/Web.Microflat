@@ -181,13 +181,15 @@ export default function MeetingFormPage() {
     navigate(returnPath || '/meetings');
   }
 
-  const backLabel = returnPath?.startsWith('/inquiries/')
-    ? 'Back to Inquiry'
-    : returnPath === '/inquiries'
-      ? 'Back to Inquiries'
-      : isEdit
-        ? 'Back to Details'
-        : 'Back to Meetings';
+  const backLabel = returnPath === '/dashboard'
+    ? 'Back to Dashboard'
+    : returnPath?.startsWith('/inquiries/')
+      ? 'Back to Inquiry'
+      : returnPath === '/inquiries'
+        ? 'Back to Inquiries'
+        : isEdit
+          ? 'Back to Details'
+          : 'Back to Meetings';
 
   if (loading) {
     return (

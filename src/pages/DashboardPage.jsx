@@ -34,15 +34,10 @@ import ClientsTab from './dashboard/components/tabs/ClientsTab';
 import OrdersProjectsTab from './dashboard/components/tabs/OrdersProjectsTab';
 import MyQueueTab from './dashboard/components/tabs/MyQueueTab';
 
-// System Services (100% existing APIs)
+// System Services (Dedicated Dashboard Overview APIs + My Queue)
 import {
-  reportService,
+  dashboardService,
   myQueueService,
-  inquiryService,
-  dealService,
-  quotationService,
-  orderConfirmationService,
-  clientService,
 } from '../services';
 
 const TABS = [
@@ -107,115 +102,36 @@ export default function DashboardPage() {
   const [loadWarning, setLoadWarning] = useState('');
 
   // ── Live Domain Data States ───────────────────────────────────────────────
-  const [funnelData, setFunnelData] = useState([]);
-  const [orderBookData, setOrderBookData] = useState([]);
+  const [salesOverview, setSalesOverview] = useState(null);
+  const [clientsOverview, setClientsOverview] = useState(null);
+  const [ordersOverview, setOrdersOverview] = useState(null);
   const [myQueueItems, setMyQueueItems] = useState([]);
   const [myQueueTotalCount, setMyQueueTotalCount] = useState(0);
-  const [leadSourcesData, setLeadSourcesData] = useState([]);
-  const [quotationsData, setQuotationsData] = useState([]);
-  const [latestQuotationsList, setLatestQuotationsList] = useState([]);
-  const [latestConfirmedOrdersList, setLatestConfirmedOrdersList] = useState([]);
-  const [clientBusinessData, setClientBusinessData] = useState([]);
-  const [clientsList, setClientsList] = useState([]);
-  const [productSalesData, setProductSalesData] = useState([]);
-  const [pendingFollowUpSummary, setPendingFollowUpSummary] = useState([]);
-  const [pendingFollowUpItems, setPendingFollowUpItems] = useState([]);
-  const [inquirySummary, setInquirySummary] = useState({});
-  const [inquiriesList, setInquiriesList] = useState([]);
-  const [inquiriesTotalCount, setInquiriesTotalCount] = useState(0);
-  const [dealsList, setDealsList] = useState([]);
-  const [dealsTotalCount, setDealsTotalCount] = useState(0);
 
   // ── Unified Dynamic Data Loader ───────────────────────────────────────────
   const fetchDashboardData = useCallback(async (currentFilters) => {
-    const params = {};
-    if (currentFilters.fromDate) params.FromDate = currentFilters.fromDate;
-    if (currentFilters.toDate) params.ToDate = currentFilters.toDate;
-
-    const listDateParams = { pageSize: 50 };
-    if (currentFilters.fromDate) listDateParams.fromDate = currentFilters.fromDate;
-    if (currentFilters.toDate) listDateParams.toDate = currentFilters.toDate;
+    const periodParams = {};
+    if (currentFilters.fromDate) periodParams.fromDate = currentFilters.fromDate;
+    if (currentFilters.toDate) periodParams.toDate = currentFilters.toDate;
 
     try {
-      // Parallel non-blocking execution across all core domain endpoints (paginated endpoints fetch all pages)
       const results = await Promise.allSettled([
-        reportService.getSalesFunnel(params),
-        fetchAllPages(reportService.getOrderBook, params, { pageKey: 'PageNumber', sizeKey: 'PageSize', pageSize: 50 }),
+        dashboardService.getSalesOverview(periodParams),
+        dashboardService.getClientsOverview(periodParams),
+        dashboardService.getOrdersOverview(periodParams),
         fetchAllPages(myQueueService.listQueue, { status: 'Pending', view: 'All' }),
-        reportService.getLeadSourcePerformance(params),
-        fetchAllPages(reportService.getQuotationRegister, params, { pageKey: 'PageNumber', sizeKey: 'PageSize' }),
-        fetchAllPages(reportService.getClientBusiness, params, { pageKey: 'PageNumber', sizeKey: 'PageSize' }),
-        inquiryService.getInquirySummary(),
-        inquiryService.listInquiries(listDateParams),
-        fetchAllPages(dealService.listDeals, listDateParams),
-        quotationService.listQuotations(listDateParams),
-        fetchAllPages(orderConfirmationService.listOrderConfirmations, { ...listDateParams, status: 'Confirmed' }),
-        fetchAllPages(reportService.getPendingFollowUp, {}, { pageKey: 'PageNumber', sizeKey: 'PageSize' }),
-        fetchAllPages(reportService.getProductSales, params, { pageKey: 'PageNumber', sizeKey: 'PageSize' }),
-        fetchAllPages(clientService.listClients, {}),
       ]);
 
-      // Unpack results safely
-      const [
-        funnelRes,
-        orderBookRes,
-        myQueueRes,
-        leadRes,
-        quoteRes,
-        clientBizRes,
-        inqSummaryRes,
-        inqListRes,
-        dealsRes,
-        quoteListRes,
-        orderListRes,
-        followUpRes,
-        productSalesRes,
-        clientsRes,
-      ] = results;
+      const [salesRes, clientsRes, ordersRes, myQueueRes] = results;
 
-      // Friendly section names, in the same order as the requests above (used if one fails)
-      const SECTION_NAMES = [
-        'Sales funnel', 'Orders', 'My queue',
-        'Inquiry sources', 'Quotations', 'Client business', 'Inquiry summary', 'Inquiries', 'Deals',
-        'Latest quotations', 'Latest orders', 'Follow-up tracker', 'Top products', 'Clients',
-      ];
-      const rawFunnel = funnelRes.status === 'fulfilled' ? extractItems(funnelRes.value) : [];
-      const rawOrderBook = orderBookRes.status === 'fulfilled' ? orderBookRes.value.items : [];
-      const rawConfirmedOrders = orderListRes.status === 'fulfilled' ? orderListRes.value.items : [];
-      const effectiveOrderBook = rawOrderBook.length > 0 ? rawOrderBook : rawConfirmedOrders;
-      const rawQuotes = quoteRes.status === 'fulfilled' ? quoteRes.value.items : [];
-      const rawInqSummary = inqSummaryRes.status === 'fulfilled' ? (inqSummaryRes.value || {}) : {};
-      const rawInquiries = inqListRes.status === 'fulfilled' ? extractItems(inqListRes.value) : [];
-      const rawDeals = dealsRes.status === 'fulfilled' ? dealsRes.value.items : [];
+      const SECTION_NAMES = ['Sales', 'Clients', 'Orders', 'My queue'];
+      const failedSections = results
+        .map((r, i) => (r.status === 'rejected' ? SECTION_NAMES[i] : null))
+        .filter(Boolean);
 
-      const failedSections = [
-        ...new Set(
-          results
-            .map((r, i) => {
-              if (r.status !== 'rejected') return null;
-              // If getOrderBook fails but listOrderConfirmations succeeded, Orders data is still available
-              if (i === 1 && orderListRes.status === 'fulfilled') return null;
-              return SECTION_NAMES[i];
-            })
-            .filter(Boolean)
-        ),
-      ];
-
-      const hasDateFilter = Boolean(currentFilters.fromDate || currentFilters.toDate);
-      const resolvedInqTotal = hasDateFilter
-        ? (inqListRes.status === 'fulfilled' ? (inqListRes.value?.totalCount ?? rawInquiries.length) : 0)
-        : (rawInqSummary.total ?? (inqListRes.status === 'fulfilled' ? (inqListRes.value?.totalCount ?? rawInquiries.length) : 0));
-      const resolvedDealsTotal = dealsRes.status === 'fulfilled' ? (dealsRes.value.totalCount ?? rawDeals.length) : 0;
-
-      setOrderBookData(effectiveOrderBook);
-      setQuotationsData(rawQuotes);
-      setLatestQuotationsList(quoteListRes.status === 'fulfilled' ? extractItems(quoteListRes.value) : []);
-      setLatestConfirmedOrdersList(rawConfirmedOrders);
-      setInquirySummary(rawInqSummary);
-      setInquiriesList(rawInquiries);
-      setInquiriesTotalCount(resolvedInqTotal);
-      setDealsList(rawDeals);
-      setDealsTotalCount(resolvedDealsTotal);
+      setSalesOverview(salesRes.status === 'fulfilled' ? (salesRes.value || null) : null);
+      setClientsOverview(clientsRes.status === 'fulfilled' ? (clientsRes.value || null) : null);
+      setOrdersOverview(ordersRes.status === 'fulfilled' ? (ordersRes.value || null) : null);
 
       const rawQueueItems = myQueueRes.status === 'fulfilled' ? myQueueRes.value.items : [];
       setMyQueueItems(rawQueueItems);
@@ -224,65 +140,6 @@ export default function DashboardPage() {
           ? (myQueueRes.value.totalCount ?? rawQueueItems.length)
           : 0
       );
-      setLeadSourcesData(leadRes.status === 'fulfilled' ? extractItems(leadRes.value) : []);
-      setClientBusinessData(clientBizRes.status === 'fulfilled' ? clientBizRes.value.items : []);
-      setProductSalesData(productSalesRes.status === 'fulfilled' ? productSalesRes.value.items : []);
-      setClientsList(clientsRes.status === 'fulfilled' ? clientsRes.value.items : []);
-      const rawFollowUpVal = followUpRes.status === 'fulfilled' ? followUpRes.value.firstRes : null;
-      setPendingFollowUpSummary(Array.isArray(rawFollowUpVal?.summary) ? rawFollowUpVal.summary : []);
-      setPendingFollowUpItems(followUpRes.status === 'fulfilled' ? followUpRes.value.items : []);
-
-      // Resolve funnel data: use report if returned, otherwise synthesize strictly from live API records (zero guessed multipliers)
-      if (rawFunnel.length > 0) {
-        setFunnelData(rawFunnel);
-      } else {
-        const confirmedOrderBook = effectiveOrderBook.filter(
-          (o) => String(o.orderStatus || o.status || '').toLowerCase() === 'confirmed'
-        );
-        const totalInq = resolvedInqTotal;
-        const totalDeals = resolvedDealsTotal;
-        const totalQuotes = rawQuotes.length;
-        const totalWon = confirmedOrderBook.length;
-
-        const dealsVal = rawDeals.reduce(
-          (acc, d) => acc + (Number(d.negotiatedValue ?? d.expectedValue ?? d.dealValue) || 0),
-          0
-        );
-        const quotesVal = rawQuotes.reduce((acc, q) => acc + (Number(q.totalAmount) || 0), 0);
-        const ordersVal = confirmedOrderBook.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
-
-        const synthesizedFunnel = [
-          {
-            stage: 'Inquiries',
-            count: totalInq,
-            value: null, // Inquiries do not store a commercial price/amount
-            hasAmount: false,
-            conversionPercent: totalInq > 0 ? 100 : 0,
-          },
-          {
-            stage: 'Deals',
-            count: totalDeals,
-            value: dealsVal,
-            hasAmount: true,
-            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalDeals / totalInq) * 100)) : 0,
-          },
-          {
-            stage: 'Quotations',
-            count: totalQuotes,
-            value: quotesVal,
-            hasAmount: true,
-            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalQuotes / totalInq) * 100)) : 0,
-          },
-          {
-            stage: 'Won Orders',
-            count: totalWon,
-            value: ordersVal,
-            hasAmount: true,
-            conversionPercent: totalInq > 0 ? Math.min(100, Math.round((totalWon / totalInq) * 100)) : 0,
-          },
-        ];
-        setFunnelData(synthesizedFunnel);
-      }
 
       setLastUpdated(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       setError(null);
@@ -377,19 +234,9 @@ export default function DashboardPage() {
       <div className="pt-1">
         {activeTab === 'sales' && (
           <SalesCrmTab
-            funnelData={funnelData}
-            leadSourcesData={leadSourcesData}
-            quotationsData={quotationsData}
-            latestQuotationsList={latestQuotationsList}
-            latestConfirmedOrdersList={latestConfirmedOrdersList}
-            pendingFollowUpItems={pendingFollowUpItems}
+            salesOverview={salesOverview}
             fromDate={filters.fromDate}
             toDate={filters.toDate}
-            inquirySummary={inquirySummary}
-            inquiriesList={inquiriesList}
-            inquiriesTotalCount={inquiriesTotalCount}
-            dealsList={dealsList}
-            dealsTotalCount={dealsTotalCount}
             isLoading={isLoading}
             error={error}
           />
@@ -397,8 +244,7 @@ export default function DashboardPage() {
 
         {activeTab === 'clients' && (
           <ClientsTab
-            clientBusinessData={clientBusinessData}
-            clientsList={clientsList}
+            clientsOverview={clientsOverview}
             fromDate={filters.fromDate}
             toDate={filters.toDate}
             isLoading={isLoading}
@@ -408,9 +254,7 @@ export default function DashboardPage() {
 
         {activeTab === 'orders' && (
           <OrdersProjectsTab
-            orderBookData={orderBookData}
-            latestConfirmedOrdersList={latestConfirmedOrdersList}
-            productSalesData={productSalesData}
+            ordersOverview={ordersOverview}
             fromDate={filters.fromDate}
             toDate={filters.toDate}
             isLoading={isLoading}

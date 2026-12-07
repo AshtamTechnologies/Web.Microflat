@@ -1,10 +1,8 @@
 /**
- * OrdersProjectsTab.jsx — Confirmed Sales Orders & Top Products Sold Analytics.
+ * OrdersProjectsTab.jsx — Confirmed Sales Orders & Top 5 Products Sold Analytics.
  *
  * Dynamically connects to:
- *   - reportService.getOrderBook (filtered to Confirmed orders)
- *   - reportService.getProductSales
- *   - orderConfirmationService.listOrderConfirmations
+ *   - GET /api/dashboard/orders-overview
  */
 
 import { useNavigate } from 'react-router-dom';
@@ -17,9 +15,7 @@ import { Badge } from '../../../../components/ui';
 import { formatDate } from '../../../../utils/dateUtils';
 
 export default function OrdersProjectsTab({
-  orderBookData = [],
-  latestConfirmedOrdersList = [],
-  productSalesData = [],
+  ordersOverview = null,
   fromDate,
   toDate,
   isLoading = false,
@@ -27,73 +23,28 @@ export default function OrdersProjectsTab({
 }) {
   const navigate = useNavigate();
 
-  const orderSource = orderBookData.length > 0 ? orderBookData : latestConfirmedOrdersList;
-  const confirmedOrders = orderSource.filter(
-    (order) => String(order.orderStatus || order.status || '').toLowerCase() === 'confirmed'
-  );
-  const totalOrders = confirmedOrders.length;
-  const totalBookedRevenue = confirmedOrders.reduce((acc, curr) => acc + (Number(curr.totalAmount) || 0), 0);
+  const kpis = ordersOverview?.kpis || {};
+  const totalOrders = kpis.ordersConfirmedCount ?? 0;
+  const totalBookedRevenue = Number(kpis.totalOrderValue) || 0;
 
-  // Monthly confirmed orders amount trend (Confirmed status only)
-  // Pre-seed every month in the selected filter range so 0-order months still appear
-  const monthlyRevenueMap = {};
-  if (fromDate && toDate) {
-    const [startY, startM] = fromDate.split('-').map(Number);
-    const [endY, endM] = toDate.split('-').map(Number);
-    if (startY && startM && endY && endM) {
-      let y = startY;
-      let m = startM;
-      while (y < endY || (y === endY && m <= endM)) {
-        const key = `${y}-${String(m).padStart(2, '0')}`;
-        const d = new Date(y, m - 1, 1);
-        monthlyRevenueMap[key] = {
-          sortKey: key,
-          month: d.toLocaleString('en-IN', { month: 'short', year: 'numeric' }),
-          value: 0,
-        };
-        m += 1;
-        if (m > 12) {
-          m = 1;
-          y += 1;
-        }
-      }
-    }
-  }
+  const monthlyTrend = Array.isArray(ordersOverview?.monthlyTrend)
+    ? ordersOverview.monthlyTrend
+    : [];
+  const trendData = monthlyTrend.map((m) => ({
+    sortKey: m.monthKey,
+    month: m.label || m.monthKey,
+    value: Number(m.orderValue) || 0,
+  }));
 
-  confirmedOrders.forEach((order) => {
-    const rawDate = order.orderConfirmationDate || order.orderDate || order.createdOn;
-    if (rawDate) {
-      const d = new Date(rawDate);
-      if (!isNaN(d.getTime())) {
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        if (!monthlyRevenueMap[key]) {
-          monthlyRevenueMap[key] = {
-            sortKey: key,
-            month: d.toLocaleString('en-IN', { month: 'short', year: 'numeric' }),
-            value: 0,
-          };
-        }
-        monthlyRevenueMap[key].value += Number(order.totalAmount) || 0;
-      }
-    }
-  });
-  const trendData = Object.values(monthlyRevenueMap).sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+  const latestConfirmedOrders = Array.isArray(ordersOverview?.latestConfirmedOrders)
+    ? ordersOverview.latestConfirmedOrders.slice(0, 5)
+    : [];
 
-  const latestOrderSource =
-    latestConfirmedOrdersList.length > 0 ? latestConfirmedOrdersList : confirmedOrders;
-  const latestConfirmedOrders = [...latestOrderSource]
-    .sort((a, b) => {
-      const da = a.orderConfirmationDate ? new Date(a.orderConfirmationDate).getTime() : 0;
-      const db = b.orderConfirmationDate ? new Date(b.orderConfirmationDate).getTime() : 0;
-      return db - da;
-    })
-    .slice(0, 5);
-
-  const topProducts = [...productSalesData]
-    .filter((p) => (Number(p.orderValue) || 0) > 0)
-    .sort((a, b) => (Number(b.orderValue) || 0) - (Number(a.orderValue) || 0))
-    .slice(0, 5);
-  const maxProductValue = topProducts.length > 0 ? Number(topProducts[0].orderValue) || 1 : 1;
+  const topProducts = Array.isArray(ordersOverview?.topProducts)
+    ? ordersOverview.topProducts.slice(0, 5)
+    : [];
+  const maxProductValue =
+    topProducts.length > 0 ? Math.max(1, Number(topProducts[0].orderValue) || 1) : 1;
 
   const productReportLink = (() => {
     const qp = new URLSearchParams();
@@ -249,7 +200,7 @@ export default function OrdersProjectsTab({
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <Badge variant="success" size="xs">
-                        {ord.status || 'Confirmed'}
+                        {ord.orderStatus || ord.status || 'Confirmed'}
                       </Badge>
                     </td>
                   </tr>

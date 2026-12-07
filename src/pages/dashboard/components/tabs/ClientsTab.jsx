@@ -2,8 +2,7 @@
  * ClientsTab.jsx — Client-wise Business & Account Performance.
  *
  * Dynamically connects to:
- *   - reportService.getClientBusiness
- *   - clientService.listClients (for New Clients Added per month)
+ *   - GET /api/dashboard/clients-overview
  */
 
 import { useNavigate } from 'react-router-dom';
@@ -43,8 +42,7 @@ function CustomNewClientsTooltip({ active, payload, label }) {
 }
 
 export default function ClientsTab({
-  clientBusinessData = [],
-  clientsList = [],
+  clientsOverview = null,
   fromDate,
   toDate,
   isLoading = false,
@@ -60,10 +58,19 @@ export default function ClientsTab({
     return qs ? `/reports/client-business?${qs}` : '/reports/client-business';
   })();
 
-  const sortedClients = [...clientBusinessData].sort(
+  const kpis = clientsOverview?.kpis || {};
+  const topClients = Array.isArray(clientsOverview?.topClients) ? clientsOverview.topClients : [];
+  const newClientsByMonth = Array.isArray(clientsOverview?.newClientsByMonth)
+    ? clientsOverview.newClientsByMonth
+    : [];
+  const clientBreakdown = Array.isArray(clientsOverview?.clientBreakdown)
+    ? clientsOverview.clientBreakdown
+    : [];
+
+  const sortedClients = [...clientBreakdown].sort(
     (a, b) => (Number(b.orderValue) || 0) - (Number(a.orderValue) || 0)
   );
-  const top5DonutData = sortedClients
+  const top5DonutData = topClients
     .filter((c) => (Number(c.orderValue) || 0) > 0)
     .slice(0, 5)
     .map((c) => ({
@@ -71,70 +78,17 @@ export default function ClientsTab({
       value: Number(c.orderValue) || 0,
     }));
 
-  // Build New Clients Added per month
-  const newClientsMap = {};
-  if (fromDate && toDate) {
-    const [startY, startM] = fromDate.split('-').map(Number);
-    const [endY, endM] = toDate.split('-').map(Number);
-    if (startY && startM && endY && endM) {
-      let y = startY;
-      let m = startM;
-      while (y < endY || (y === endY && m <= endM)) {
-        const key = `${y}-${String(m).padStart(2, '0')}`;
-        const d = new Date(y, m - 1, 1);
-        newClientsMap[key] = {
-          sortKey: key,
-          month: d.toLocaleString('en-IN', { month: 'short', year: 'numeric' }),
-          count: 0,
-        };
-        m += 1;
-        if (m > 12) {
-          m = 1;
-          y += 1;
-        }
-      }
-    }
-  }
+  const newClientsTrend = newClientsByMonth.map((m) => ({
+    month: m.label || m.monthKey,
+    count: Number(m.count) || 0,
+  }));
 
-  clientsList.forEach((c) => {
-    const raw = c.createdOn || c.createdAt;
-    if (!raw) return;
-    const d = new Date(raw);
-    if (isNaN(d.getTime())) return;
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (fromDate && iso < fromDate) return;
-    if (toDate && iso > toDate) return;
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    if (!newClientsMap[key]) {
-      newClientsMap[key] = {
-        sortKey: key,
-        month: d.toLocaleString('en-IN', { month: 'short', year: 'numeric' }),
-        count: 0,
-      };
-    }
-    newClientsMap[key].count += 1;
-  });
-
-  const newClientsTrend = Object.values(newClientsMap).sort((a, b) =>
-    a.sortKey.localeCompare(b.sortKey)
-  );
-
-  const totalClients = clientBusinessData.length;
-  const totalOrderValue = clientBusinessData.reduce((acc, c) => acc + (Number(c.orderValue) || 0), 0);
-  const totalOrders = clientBusinessData.reduce((acc, c) => acc + (Number(c.orders) || 0), 0);
-  const totalInquiries = clientBusinessData.reduce((acc, c) => acc + (Number(c.inquiries) || 0), 0);
-  const avgWinRate =
-    totalInquiries > 0
-      ? Math.min(100, Math.round((totalOrders / totalInquiries) * 100))
-      : clientBusinessData.length > 0
-      ? Math.min(
-          100,
-          Math.round(
-            clientBusinessData.reduce((acc, c) => acc + (Number(c.winPercent) || 0), 0) /
-              clientBusinessData.length
-          )
-        )
-      : 0;
+  const activeClients = kpis.activeClients ?? 0;
+  const totalClients = kpis.totalClients ?? 0;
+  const newClientsInPeriod = kpis.newClientsInPeriod ?? 0;
+  const totalOrderValue = Number(kpis.totalClientOrderValue) || 0;
+  const totalOrders = clientBreakdown.reduce((acc, c) => acc + (Number(c.orders) || 0), 0);
+  const totalInquiries = clientBreakdown.reduce((acc, c) => acc + (Number(c.inquiries) || 0), 0);
 
   const confirmedOrdersLink = (() => {
     const qp = new URLSearchParams();
@@ -150,8 +104,8 @@ export default function ClientsTab({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           label="Active Clients"
-          value={totalClients}
-          subtext="With activity in selected period"
+          value={activeClients}
+          subtext={`Of ${totalClients} total clients`}
           icon={IconClient}
           iconColor="text-sky-600"
           iconBg="bg-sky-500/10"
@@ -182,14 +136,14 @@ export default function ClientsTab({
         />
 
         <MetricCard
-          label="Overall Win Rate"
-          value={`${avgWinRate}%`}
-          subtext="Inquiries converted to orders"
+          label="New Clients"
+          value={newClientsInPeriod}
+          subtext="Added in selected period"
           icon={IconDeal}
           iconColor="text-amber-600"
           iconBg="bg-amber-500/10"
           isLoading={isLoading}
-          onClick={() => navigate(reportLink)}
+          onClick={() => navigate('/clients')}
         />
       </div>
 

@@ -19,8 +19,6 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
-  ComposedChart,
-  Line,
   AreaChart,
   Area,
   XAxis,
@@ -34,13 +32,17 @@ import {
   IconInquiry,
   IconDeal,
   IconQuotation,
-  IconSalesOrder,
 } from '../../../../constants/icons';
 import { formatCompactINR, formatFullINR, toLocalISO } from '../../utils/dashboardFormatters';
 import { chartColors } from '../../../../config/chartColors';
-import { Badge, SearchableSelect } from '../../../../components/ui';
+import { Badge, SearchableSelect, EmptyState } from '../../../../components/ui';
 import { formatDate } from '../../../../utils/dateUtils';
-import { inquiryService, reportService } from '../../../../services';
+import {
+  reportService,
+  dashboardService,
+  regionService,
+  productCategoriesService,
+} from '../../../../services';
 
 function CustomLeadSourceTooltip({ active, payload }) {
   if (active && payload && payload.length) {
@@ -156,6 +158,96 @@ function CustomPipelineTooltip({ active, payload }) {
   return null;
 }
 
+const REGION_SP_COLORS = [
+  '#0076BA',
+  '#16A34A',
+  '#D97706',
+  '#7C3AED',
+  '#0EA5E9',
+  '#EC4899',
+  '#14B8A6',
+  '#F97316',
+];
+
+function CustomRegionSalespersonTooltip({ active, payload, label, metric }) {
+  if (active && payload && payload.length) {
+    const row = payload[0]?.payload || {};
+    const details = row.__details || {};
+    const entries = Object.entries(details)
+      .filter(([, d]) => (Number(d[metric]) || 0) > 0)
+      .sort((a, b) => (Number(b[1][metric]) || 0) - (Number(a[1][metric]) || 0));
+
+    return (
+      <div className="bg-bg/95 backdrop-blur-md border border-border px-3.5 py-2.5 rounded-xl shadow-lg text-xs max-w-[260px]">
+        <div className="font-semibold text-heading mb-1">{label}</div>
+        <div className="text-[11px] font-mono text-primary font-bold mb-1.5">
+          Total: {metric === 'orderValue' ? formatFullINR(row.__total || 0) : row.__total || 0}
+        </div>
+        <div className="border-t border-border/60 pt-1.5 space-y-1">
+          {entries.map(([name, d]) => (
+            <div key={name} className="flex items-center justify-between gap-3 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-text-muted truncate">
+                <span
+                  className="w-2 h-2 rounded-xs shrink-0"
+                  style={{ backgroundColor: d.__color }}
+                />
+                <span className="truncate">{name}</span>
+              </span>
+              <span className="font-mono font-semibold text-heading shrink-0">
+                {metric === 'orderValue'
+                  ? formatCompactINR(d.orderValue || 0)
+                  : metric === 'orders'
+                    ? `${d.orders} ord`
+                    : `${d.inquiries} inq`}
+                {d.winPercent != null ? ` (${Number(d.winPercent).toFixed(0)}%)` : ''}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
+function CustomRegionProductTooltip({ active, payload, label, metric }) {
+  if (active && payload && payload.length) {
+    const row = payload[0]?.payload || {};
+    const details = row.__details || {};
+    const entries = Object.entries(details)
+      .filter(([, d]) => (Number(d[metric]) || 0) > 0)
+      .sort((a, b) => (Number(b[1][metric]) || 0) - (Number(a[1][metric]) || 0));
+
+    return (
+      <div className="bg-bg/95 backdrop-blur-md border border-border px-3.5 py-2.5 rounded-xl shadow-lg text-xs max-w-[280px]">
+        <div className="font-semibold text-heading mb-1">{label}</div>
+        <div className="text-[11px] font-mono text-primary font-bold mb-1.5">
+          Total: {metric === 'orderValue' ? formatFullINR(row.__total || 0) : row.__total || 0}
+        </div>
+        <div className="border-t border-border/60 pt-1.5 space-y-1">
+          {entries.map(([name, d]) => (
+            <div key={name} className="flex items-center justify-between gap-3 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-text-muted truncate">
+                <span
+                  className="w-2 h-2 rounded-xs shrink-0"
+                  style={{ backgroundColor: d.__color }}
+                />
+                <span className="truncate">{name}</span>
+              </span>
+              <span className="font-mono font-semibold text-heading shrink-0">
+                {metric === 'orderValue'
+                  ? formatCompactINR(d.orderValue || 0)
+                  : `${d.orderedQuantity} qty`}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
 const SHOW_LEAD_CHANNEL_PERFORMANCE = false;
 
 const QUARTER_OPTIONS = [
@@ -264,19 +356,10 @@ function getQuarterMonthRange(year, quarter) {
 }
 
 export default function SalesCrmTab({
-  funnelData = [],
+  salesOverview = null,
   leadSourcesData = [],
-  quotationsData = [],
-  latestQuotationsList = [],
-  latestConfirmedOrdersList = [],
-  pendingFollowUpItems = [],
   fromDate,
   toDate,
-  inquirySummary = {},
-  inquiriesList = [],
-  inquiriesTotalCount = 0,
-  dealsList = [],
-  dealsTotalCount = 0,
   isLoading = false,
   error = null,
 }) {
@@ -289,7 +372,7 @@ export default function SalesCrmTab({
   const currentQuarter = `Q${Math.floor(now.getMonth() / 3) + 1}`;
   const [inqYear, setInqYear] = useState(String(currentYear));
   const [inqQuarter, setInqQuarter] = useState(currentQuarter);
-  const [quarterInquiries, setQuarterInquiries] = useState([]);
+  const [inquiriesMonthly, setInquiriesMonthly] = useState(null);
   const [quarterLoading, setQuarterLoading] = useState(false);
 
   const yearOptions = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((y) => ({
@@ -303,38 +386,16 @@ export default function SalesCrmTab({
       setQuarterLoading(true);
       try {
         const yNum = Number(inqYear) || currentYear;
-        const { fromDate: qFrom, toDate: qTo } = getQuarterMonthRange(yNum, inqQuarter);
-        const firstRes = await inquiryService.listInquiries({
-          fromDate: qFrom,
-          toDate: qTo,
-          pageNumber: 1,
-          pageSize: 100,
+        const quarterNum = Number(String(inqQuarter).replace('Q', '')) || undefined;
+        const res = await dashboardService.getInquiriesMonthly({
+          year: yNum,
+          quarter: quarterNum,
+          pendingTop: 100,
         });
-        let items = Array.isArray(firstRes?.items) ? firstRes.items : Array.isArray(firstRes) ? firstRes : [];
-        const totalPages = Number(firstRes?.totalPages || 1);
-        if (totalPages > 1) {
-          const last = Math.min(totalPages, 10);
-          const rest = await Promise.allSettled(
-            Array.from({ length: last - 1 }, (_, i) =>
-              inquiryService.listInquiries({
-                fromDate: qFrom,
-                toDate: qTo,
-                pageNumber: i + 2,
-                pageSize: 100,
-              })
-            )
-          );
-          rest.forEach((r) => {
-            if (r.status === 'fulfilled') {
-              const more = Array.isArray(r.value?.items) ? r.value.items : [];
-              items = items.concat(more);
-            }
-          });
-        }
-        if (active) setQuarterInquiries(items);
+        if (active) setInquiriesMonthly(res || null);
       } catch (err) {
         console.warn('Failed to load quarterly inquiries:', err);
-        if (active) setQuarterInquiries([]);
+        if (active) setInquiriesMonthly(null);
       } finally {
         if (active) setQuarterLoading(false);
       }
@@ -345,9 +406,262 @@ export default function SalesCrmTab({
     };
   }, [inqYear, inqQuarter, currentYear]);
 
-  // Section-level state for Salesperson Performance (Combo Bar + Win % Line)
+  // Section-level state for Region-wise Salesperson Business & Region-wise Product Sales
+  const [regionsList, setRegionsList] = useState([]);
+  const [categoriesList, setCategoriesList] = useState([]);
+  const [spRegionId, setSpRegionId] = useState('ALL');
+  const [spRegionMetric, setSpRegionMetric] = useState('orderValue'); // 'orderValue' | 'inquiries' | 'orders'
+  const [regionSpRaw, setRegionSpRaw] = useState([]);
+  const [regionSpLoading, setRegionSpLoading] = useState(false);
+
+  const [prodRegionId, setProdRegionId] = useState('ALL');
+  const [prodCategoryId, setProdCategoryId] = useState('ALL');
+  const [prodMetric, setProdMetric] = useState('orderValue'); // 'orderValue' | 'orderedQuantity'
+  const [regionProdRaw, setRegionProdRaw] = useState([]);
+  const [regionProdLoading, setRegionProdLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadDropdowns() {
+      try {
+        const [regRes, catRes] = await Promise.allSettled([
+          regionService.listRegions({ pageSize: 100 }),
+          productCategoriesService.listProductCategories({ pageSize: 100 }),
+        ]);
+        if (!active) return;
+        if (regRes.status === 'fulfilled') {
+          const list = Array.isArray(regRes.value?.items)
+            ? regRes.value.items
+            : Array.isArray(regRes.value)
+              ? regRes.value
+              : [];
+          setRegionsList(list);
+        }
+        if (catRes.status === 'fulfilled') {
+          const list = Array.isArray(catRes.value?.items)
+            ? catRes.value.items
+            : Array.isArray(catRes.value)
+              ? catRes.value
+              : [];
+          setCategoriesList(list);
+        }
+      } catch (err) {
+        console.warn('Failed to load region/category dropdowns:', err);
+      }
+    }
+    loadDropdowns();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function loadRegionProductSales() {
+      setRegionProdLoading(true);
+      try {
+        const params = { top: 5 };
+        if (fromDate) params.fromDate = fromDate;
+        if (toDate) params.toDate = toDate;
+        if (prodRegionId !== 'ALL') params.regionId = Number(prodRegionId);
+        if (prodCategoryId !== 'ALL') params.categoryId = Number(prodCategoryId);
+        const rows = await dashboardService.getRegionProductSales(params);
+        const list = Array.isArray(rows) ? rows : [];
+        const normalized = list.map((r) => ({
+          ...r,
+          regionName: r.regionName || `Region #${r.regionId}`,
+          productName: r.productName || r.productCode || 'Product',
+          orderValue: Number(r.orderValue) || 0,
+          orderedQuantity: Number(r.orderedQuantity) || 0,
+          orderCount: Number(r.orderCount) || 0,
+        }));
+        if (active) setRegionProdRaw(normalized);
+      } catch (err) {
+        console.warn('Failed to load region product sales:', err);
+        if (active) setRegionProdRaw([]);
+      } finally {
+        if (active) setRegionProdLoading(false);
+      }
+    }
+    loadRegionProductSales();
+    return () => {
+      active = false;
+    };
+  }, [fromDate, toDate, prodRegionId, prodCategoryId]);
+
+  const prodCategoryOptions = [
+    { value: 'ALL', label: 'All Categories' },
+    ...categoriesList.map((c) => ({
+      value: String(c.id ?? c.categoryId),
+      label: c.categoryName || c.name || `Category #${c.id}`,
+    })),
+  ];
+
+  // Group product sales rows by regionName with Top-5 products + Others stacked series
+  const { regionProdChartData, regionProdSeries } = (() => {
+    const activeRows = regionProdRaw.filter((r) => (Number(r[prodMetric]) || 0) > 0);
+    const prodTotalMap = {};
+    activeRows.forEach((r) => {
+      prodTotalMap[r.productName] =
+        (prodTotalMap[r.productName] || 0) + (Number(r[prodMetric]) || 0);
+    });
+    const sortedNames = Object.keys(prodTotalMap).sort(
+      (a, b) => prodTotalMap[b] - prodTotalMap[a]
+    );
+    const topNames = sortedNames.slice(0, 5);
+    const topSet = new Set(topNames);
+    const hasOthers = sortedNames.length > 5;
+    const seriesNames = hasOthers ? [...topNames, 'Others'] : topNames;
+
+    const colorMap = Object.fromEntries(
+      seriesNames.map((name, i) => [
+        name,
+        name === 'Others' ? '#94A3B8' : REGION_SP_COLORS[i % REGION_SP_COLORS.length],
+      ])
+    );
+
+    const byRegion = {};
+    activeRows.forEach((r) => {
+      const val = Number(r[prodMetric]) || 0;
+      const bucketName = topSet.has(r.productName) ? r.productName : 'Others';
+      if (!byRegion[r.regionName]) {
+        byRegion[r.regionName] = {
+          regionName: r.regionName,
+          __total: 0,
+          __labelAnchor: 0,
+          __details: {},
+        };
+      }
+      byRegion[r.regionName][bucketName] = (byRegion[r.regionName][bucketName] || 0) + val;
+      byRegion[r.regionName].__total += val;
+      if (bucketName === 'Others') {
+        const prev = byRegion[r.regionName].__details.Others || {
+          orderValue: 0,
+          orderedQuantity: 0,
+          __color: colorMap.Others,
+        };
+        byRegion[r.regionName].__details.Others = {
+          ...prev,
+          orderValue: prev.orderValue + r.orderValue,
+          orderedQuantity: prev.orderedQuantity + r.orderedQuantity,
+        };
+      } else {
+        byRegion[r.regionName].__details[r.productName] = {
+          ...r,
+          __color: colorMap[r.productName],
+        };
+      }
+    });
+
+    const chartData = Object.values(byRegion).sort((a, b) => b.__total - a.__total);
+    const series = seriesNames.map((name) => ({ name, color: colorMap[name] }));
+    return { regionProdChartData: chartData, regionProdSeries: series };
+  })();
+
+  useEffect(() => {
+    let active = true;
+    async function loadRegionSalesperson() {
+      setRegionSpLoading(true);
+      try {
+        const params = {};
+        if (fromDate) params.fromDate = fromDate;
+        if (toDate) params.toDate = toDate;
+        if (spRegionId !== 'ALL') params.regionId = Number(spRegionId);
+        const rows = await dashboardService.getRegionSalespersonBusiness(params);
+        const list = Array.isArray(rows) ? rows : [];
+        const normalized = list.map((r) => ({
+          ...r,
+          regionName: r.regionName || `Region #${r.regionId}`,
+          userName: r.userName || 'Salesperson',
+          orderValue: Number(r.orderValue) || 0,
+          orders: Number(r.orders) || 0,
+          quotations: Number(r.quotations) || 0,
+          inquiries: Number(r.inquiries) || 0,
+        }));
+        if (active) setRegionSpRaw(normalized);
+      } catch (err) {
+        console.warn('Failed to load region salesperson business:', err);
+        if (active) setRegionSpRaw([]);
+      } finally {
+        if (active) setRegionSpLoading(false);
+      }
+    }
+    loadRegionSalesperson();
+    return () => {
+      active = false;
+    };
+  }, [fromDate, toDate, spRegionId]);
+
+  // Group rows by regionName with Top-6 salespeople + Others stacked series
+  const { regionSpChartData, regionSpSeries } = (() => {
+    const activeRows = regionSpRaw.filter((r) => (Number(r[spRegionMetric]) || 0) > 0);
+    const spTotalMap = {};
+    activeRows.forEach((r) => {
+      spTotalMap[r.userName] = (spTotalMap[r.userName] || 0) + (Number(r[spRegionMetric]) || 0);
+    });
+    const sortedNames = Object.keys(spTotalMap).sort((a, b) => spTotalMap[b] - spTotalMap[a]);
+    const topNames = sortedNames.slice(0, 6);
+    const topSet = new Set(topNames);
+    const hasOthers = sortedNames.length > 6;
+    const seriesNames = hasOthers ? [...topNames, 'Others'] : topNames;
+
+    const colorMap = Object.fromEntries(
+      seriesNames.map((name, i) => [
+        name,
+        name === 'Others' ? '#94A3B8' : REGION_SP_COLORS[i % REGION_SP_COLORS.length],
+      ])
+    );
+
+    const byRegion = {};
+    activeRows.forEach((r) => {
+      const val = Number(r[spRegionMetric]) || 0;
+      const bucketName = topSet.has(r.userName) ? r.userName : 'Others';
+      if (!byRegion[r.regionName]) {
+        byRegion[r.regionName] = {
+          regionName: r.regionName,
+          __total: 0,
+          __labelAnchor: 0,
+          __details: {},
+        };
+      }
+      byRegion[r.regionName][bucketName] = (byRegion[r.regionName][bucketName] || 0) + val;
+      byRegion[r.regionName].__total += val;
+      if (bucketName === 'Others') {
+        const prev = byRegion[r.regionName].__details.Others || {
+          orderValue: 0,
+          inquiries: 0,
+          orders: 0,
+          winPercent: null,
+          __color: colorMap.Others,
+        };
+        byRegion[r.regionName].__details.Others = {
+          ...prev,
+          orderValue: prev.orderValue + r.orderValue,
+          inquiries: prev.inquiries + r.inquiries,
+          orders: prev.orders + r.orders,
+        };
+      } else {
+        byRegion[r.regionName].__details[r.userName] = { ...r, __color: colorMap[r.userName] };
+      }
+    });
+
+    const chartData = Object.values(byRegion).sort((a, b) => b.__total - a.__total);
+    const series = seriesNames.map((name) => ({ name, color: colorMap[name] }));
+    return { regionSpChartData: chartData, regionSpSeries: series };
+  })();
+
+  const spRegionOptions = [
+    { value: 'ALL', label: 'All Regions' },
+    ...regionsList.map((r) => ({
+      value: String(r.id ?? r.regionId),
+      label: r.regionName || r.name || `Region #${r.id}`,
+    })),
+  ];
+
+  // Section-level state for Salesperson Performance (Single-axis BarChart with Metric Toggle)
   const [spYear, setSpYear] = useState(String(currentYear));
   const [spQuarter, setSpQuarter] = useState(currentQuarter);
+  const [spMetric, setSpMetric] = useState('orderValue'); // 'orderValue' | 'winPercent'
   const [spData, setSpData] = useState([]);
   const [spLoading, setSpLoading] = useState(false);
 
@@ -447,120 +761,73 @@ export default function SalesCrmTab({
     };
   }, [cycleYear, cycleQuarter, cycleGroupBy, currentYear]);
 
-  // Build 3-month chart data for selected Year & Quarter
-  const yNum = Number(inqYear) || currentYear;
-  const { startMonth } = getQuarterMonthRange(yNum, inqQuarter);
-  const monthlyInqBuckets = [0, 1, 2].map((offset) => {
-    const mIdx = startMonth + offset;
-    const d = new Date(yNum, mIdx, 1);
+  // Build monthly inquiry buckets & pending follow-ups from GET /api/dashboard/inquiries-monthly
+  const monthlyInqBuckets = (
+    Array.isArray(inquiriesMonthly?.months) ? inquiriesMonthly.months : []
+  ).map((m) => {
+    const total = Number(m.totalInquiries) || 0;
+    const pending = Number(m.pendingInquiries) || 0;
     return {
-      key: `${yNum}-${String(mIdx + 1).padStart(2, '0')}`,
-      month: d.toLocaleString('en-IN', { month: 'short', year: 'numeric' }),
-      total: 0,
-      pending: 0,
-      other: 0,
+      key: m.monthKey,
+      month: m.label || m.monthKey,
+      total,
+      pending,
+      other: Math.max(0, total - pending),
     };
   });
-  const bucketByKey = Object.fromEntries(monthlyInqBuckets.map((b) => [b.key, b]));
-  quarterInquiries.forEach((inq) => {
-    const raw = inq.CreatedOn || inq.createdOn || inq.inquiryDate;
-    if (!raw) return;
-    const d = new Date(raw);
-    if (isNaN(d.getTime())) return;
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    if (!bucketByKey[key]) return;
-    bucketByKey[key].total += 1;
-    const statusLower = String(inq.Status || inq.status || '').trim().toLowerCase();
-    if (!CLOSED_INQUIRY_STATUSES.has(statusLower)) {
-      bucketByKey[key].pending += 1;
-    }
-  });
-  monthlyInqBuckets.forEach((b) => {
-    b.other = Math.max(0, b.total - b.pending);
-  });
 
-  // Extract totals dynamically from funnelData, quotes, deals & live inquirySummary
-  const inquiryStage = funnelData.find((s) => s.stage?.toLowerCase().includes('inquir')) || {};
-  const dealStage = funnelData.find((s) => s.stage?.toLowerCase().includes('deal')) || {};
-  const quoteStage = funnelData.find((s) => s.stage?.toLowerCase().includes('quot')) || {};
-  const wonStage = funnelData.find((s) => s.stage?.toLowerCase().includes('won') || s.stage?.toLowerCase().includes('order')) || {};
+  // Extract overview KPIs, Funnel, Sales Pipeline & Latest Quotations from GET /api/dashboard/sales-overview
+  const kpis = salesOverview?.kpis || {};
+  const totalInquiries = kpis.inquiriesReceived ?? 0;
+  const totalDeals = kpis.activeDealsCount ?? 0;
+  const dealsValue = Number(kpis.activeDealsValue) || 0;
+  const totalQuotes = kpis.quotationsSentCount ?? 0;
+  const quotesValue = Number(kpis.quotationsSentValue) || 0;
 
-  const totalInquiries =
-    inquiriesTotalCount ||
-    inquirySummary.total ||
-    inquiriesList.length ||
-    inquiryStage.count ||
-    0;
-  const totalDeals =
-    dealsTotalCount ||
-    dealsList.length ||
-    dealStage.count ||
-    0;
-  const totalQuotes =
-    quotationsData.length ||
-    quoteStage.count ||
-    0;
-  const dealsValue =
-    Number(dealStage.value) ||
-    dealsList.reduce((acc, d) => acc + (Number(d.negotiatedValue ?? d.expectedValue ?? d.dealValue) || 0), 0);
-  const quotesValue =
-    Number(quoteStage.value) ||
-    quotationsData.reduce((acc, q) => acc + (Number(q.totalAmount) || 0), 0);
-  // Compute Won Orders split: From Inquiry (orderSource === false) vs Direct Orders (orderSource === true)
-  const confirmedOnlyOrders = latestConfirmedOrdersList.filter(
-    (o) => String(o.orderStatus || o.status || '').toLowerCase() === 'confirmed'
-  );
-  const wonCount = wonStage.count || confirmedOnlyOrders.length || 0;
-  const winRate =
-    wonStage.conversionPercent ??
-    (totalInquiries > 0 ? Math.round((wonCount / totalInquiries) * 100) : 0);
-  const fromInquiryOrders = confirmedOnlyOrders.filter((o) => o.orderSource === false || o.isDirectOrder === false);
-  const directOrders = confirmedOnlyOrders.filter((o) => o.orderSource === true || o.isDirectOrder === true);
+  const rawFunnel = Array.isArray(salesOverview?.funnel) ? salesOverview.funnel : [];
+  const funnelData = rawFunnel.map((stage) => ({
+    ...stage,
+    hasAmount: stage.value != null,
+    conversionPercent:
+      totalInquiries > 0 ? Math.min(100, Math.round(((stage.count || 0) / totalInquiries) * 100)) : 0,
+  }));
+
+  const wonStage =
+    rawFunnel.find(
+      (s) => s.stage?.toLowerCase().includes('won') || s.stage?.toLowerCase().includes('order')
+    ) || {};
+  const sp = salesOverview?.salesPipeline || {};
   const wonBreakdown =
-    confirmedOnlyOrders.length > 0
+    (wonStage.fromInquiryCount ?? sp.ordersFromQuotationCount ?? 0) > 0 ||
+    (wonStage.directCount ?? sp.directOrdersCount ?? 0) > 0
       ? {
-          fromInquiryCount: fromInquiryOrders.length,
-          fromInquiryValue: fromInquiryOrders.reduce((acc, o) => acc + (Number(o.totalAmount ?? o.grandTotal) || 0), 0),
-          directCount: directOrders.length,
-          directValue: directOrders.reduce((acc, o) => acc + (Number(o.totalAmount ?? o.grandTotal) || 0), 0),
+          fromInquiryCount: Number(wonStage.fromInquiryCount ?? sp.ordersFromQuotationCount) || 0,
+          fromInquiryValue: Number(wonStage.fromInquiryValue ?? sp.ordersFromQuotationValue) || 0,
+          directCount: Number(wonStage.directCount ?? sp.directOrdersCount) || 0,
+          directValue: Number(wonStage.directValue ?? sp.directOrdersValue) || 0,
         }
       : null;
 
-  const dealInquiryKeys = new Set(
-    dealsList.flatMap((d) => [d.inquiryNo, d.inquiryId].filter(Boolean).map(String))
-  );
-  const pipelineQuoteList = quotationsData.length > 0 ? quotationsData : latestQuotationsList;
-  const fromDealQuotes = pipelineQuoteList.filter(
-    (q) =>
-      Boolean(q.dealId || q.dealNo) ||
-      dealInquiryKeys.has(String(q.inquiryNo || '')) ||
-      dealInquiryKeys.has(String(q.inquiryId || ''))
-  );
-  const fromInquiryDirectQuotes = pipelineQuoteList.filter(
-    (q) =>
-      !q.dealId &&
-      !q.dealNo &&
-      !dealInquiryKeys.has(String(q.inquiryNo || '')) &&
-      !dealInquiryKeys.has(String(q.inquiryId || ''))
-  );
-  const fromDealQuoteCount = fromDealQuotes.length;
-  const fromDealQuoteVal = fromDealQuotes.reduce((acc, q) => acc + (Number(q.totalAmount) || 0), 0);
-  const fromInquiryQuoteCount = fromInquiryDirectQuotes.length;
-  const fromInquiryQuoteVal = fromInquiryDirectQuotes.reduce((acc, q) => acc + (Number(q.totalAmount) || 0), 0);
-  const totalPipelineQuotes = fromDealQuoteCount + fromInquiryQuoteCount || totalQuotes;
+  const pipelineDealsCount = sp.dealsCount ?? totalDeals;
+  const pipelineDealsValue = Number(sp.dealsValue ?? dealsValue) || 0;
+  const fromDealQuoteCount = Number(sp.quotationsFromDealCount) || 0;
+  const fromDealQuoteVal = Number(sp.quotationsFromDealValue) || 0;
+  const fromInquiryQuoteCount = Number(sp.quotationsFromInquiryCount) || 0;
+  const fromInquiryQuoteVal = Number(sp.quotationsFromInquiryValue) || 0;
+  const totalPipelineQuotes = fromDealQuoteCount + fromInquiryQuoteCount;
 
-  const fromQuoteOrderCount = wonBreakdown ? wonBreakdown.fromInquiryCount : wonCount;
-  const fromQuoteOrderVal = wonBreakdown ? wonBreakdown.fromInquiryValue : Number(wonStage.value) || 0;
-  const directOrderCount = wonBreakdown ? wonBreakdown.directCount : 0;
-  const directOrderVal = wonBreakdown ? wonBreakdown.directValue : 0;
+  const fromQuoteOrderCount = Number(sp.ordersFromQuotationCount ?? wonBreakdown?.fromInquiryCount) || 0;
+  const fromQuoteOrderVal = Number(sp.ordersFromQuotationValue ?? wonBreakdown?.fromInquiryValue) || 0;
+  const directOrderCount = Number(sp.directOrdersCount ?? wonBreakdown?.directCount) || 0;
+  const directOrderVal = Number(sp.directOrdersValue ?? wonBreakdown?.directValue) || 0;
 
   const salesPipelineData = [
     {
       stage: 'Deals',
-      primary: totalDeals,
+      primary: pipelineDealsCount,
       secondary: 0,
-      total: totalDeals,
-      value: dealsValue,
+      total: pipelineDealsCount,
+      value: pipelineDealsValue,
       color: '#0EA5E9',
       secondaryColor: 'transparent',
     },
@@ -569,7 +836,7 @@ export default function SalesCrmTab({
       primary: fromDealQuoteCount,
       secondary: fromInquiryQuoteCount,
       total: totalPipelineQuotes,
-      value: fromDealQuoteVal + fromInquiryQuoteVal || quotesValue,
+      value: fromDealQuoteVal + fromInquiryQuoteVal,
       fromDealValue: fromDealQuoteVal,
       fromInquiryValue: fromInquiryQuoteVal,
       color: '#0076BA',
@@ -587,41 +854,25 @@ export default function SalesCrmTab({
       secondaryColor: '#86EFAC',
     },
   ];
-  const dealToQuoteRate = totalDeals > 0 ? Math.min(100, Math.round((fromDealQuoteCount / totalDeals) * 100)) : 0;
+  const dealToQuoteRate =
+    pipelineDealsCount > 0 ? Math.min(100, Math.round((fromDealQuoteCount / pipelineDealsCount) * 100)) : 0;
   const quoteToOrderRate =
     totalPipelineQuotes > 0 ? Math.min(100, Math.round((fromQuoteOrderCount / totalPipelineQuotes) * 100)) : 0;
 
-  const quotationSource = latestQuotationsList.length > 0 ? latestQuotationsList : quotationsData;
-  const latestQuotations = [...quotationSource]
-    .sort((a, b) => {
-      const da = (a.latestRevisionDate || a.quotationDate) ? new Date(a.latestRevisionDate || a.quotationDate).getTime() : 0;
-      const db = (b.latestRevisionDate || b.quotationDate) ? new Date(b.latestRevisionDate || b.quotationDate).getTime() : 0;
-      return db - da;
-    })
-    .slice(0, 5);
+  const latestQuotations = Array.isArray(salesOverview?.latestQuotations)
+    ? salesOverview.latestQuotations.slice(0, 5)
+    : [];
 
-  const nowMs = Date.now();
-  const oldestFollowUps = quarterInquiries
-    .filter((inq) => {
-      const statusLower = String(inq.Status || inq.status || '').trim().toLowerCase();
-      return !CLOSED_INQUIRY_STATUSES.has(statusLower);
-    })
-    .map((inq) => {
-      const rawDate = inq.CreatedOn || inq.createdOn || inq.inquiryDate;
-      const createdMs = rawDate ? new Date(rawDate).getTime() : NaN;
-      const daysPending = !isNaN(createdMs)
-        ? Math.max(0, Math.floor((nowMs - createdMs) / 86400000))
-        : 0;
-      return {
-        id: inq.id || inq.InquiryId,
-        documentNo: inq.inquiryNo || inq.InquiryNo || `INQ-${inq.id || ''}`,
-        documentType: inq.status || inq.Status || 'Inquiry',
-        clientName: inq.CustomerName || inq.customerName || inq.ClientName || inq.clientName || '—',
-        assignedToName: inq.assignedToName || inq.AssignedToName || '',
-        daysPending,
-      };
-    })
-    .sort((a, b) => b.daysPending - a.daysPending);
+  const oldestFollowUps = (
+    Array.isArray(inquiriesMonthly?.pendingFollowUps) ? inquiriesMonthly.pendingFollowUps : []
+  ).map((f) => ({
+    id: f.inquiryId,
+    documentNo: f.inquiryNo || `INQ-${f.inquiryId || ''}`,
+    documentType: f.status || 'Inquiry',
+    clientName: f.clientName || '—',
+    assignedToName: f.assignedToName || '',
+    daysPending: Number(f.daysPending) || 0,
+  }));
 
   const dateQuery = (() => {
     const qp = new URLSearchParams();
@@ -642,7 +893,7 @@ export default function SalesCrmTab({
   return (
     <div className="space-y-6">
       {/* ── 1. Top Sales KPIs Grid ────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MetricCard
           label="Inquiries Received"
           value={totalInquiries}
@@ -674,17 +925,6 @@ export default function SalesCrmTab({
           iconBg="bg-amber-500/10"
           isLoading={isLoading}
           onClick={() => navigate(`/quotations${dateQuery}`)}
-        />
-
-        <MetricCard
-          label="Inquiries Turned into Orders"
-          value={`${winRate}%`}
-          subtext={`${wonCount} orders from ${totalInquiries} inquiries`}
-          icon={IconSalesOrder}
-          iconColor="text-emerald-600"
-          iconBg="bg-emerald-500/10"
-          isLoading={isLoading}
-          onClick={() => navigate(confirmedOrdersLink)}
         />
       </div>
 
@@ -818,7 +1058,9 @@ export default function SalesCrmTab({
                     key={item.id || `${item.documentNo}-${idx}`}
                     onClick={() =>
                       item.id
-                        ? navigate(`/inquiries/${item.id}`, { state: { from: '/dashboard' } })
+                        ? navigate(`/inquiries/${item.id}`, {
+                            state: { from: '/dashboard', fromTitle: 'Back to Dashboard' },
+                          })
                         : navigate('/inquiries')
                     }
                     className="py-2.5 px-1 flex items-center justify-between gap-2.5 hover:bg-surface/50 rounded-lg cursor-pointer transition-colors"
@@ -991,7 +1233,7 @@ export default function SalesCrmTab({
                 <div className="text-[11px] text-text-muted">Deal → Quotation</div>
                 <div className="text-sm font-bold font-mono text-heading mt-0.5">{dealToQuoteRate}%</div>
                 <div className="text-[10px] text-text-muted mt-0.5">
-                  {fromDealQuoteCount} of {totalDeals} {totalDeals === 1 ? 'deal' : 'deals'} quoted
+                  {fromDealQuoteCount} of {pipelineDealsCount} {pipelineDealsCount === 1 ? 'deal' : 'deals'} quoted
                   {fromInquiryQuoteCount > 0 ? ` • +${fromInquiryQuoteCount} direct` : ''}
                 </div>
               </div>
@@ -1020,25 +1262,31 @@ export default function SalesCrmTab({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <ChartCard
           title="Salesperson Performance"
-          subtitle={`Order value (₹) & Win % (${spQuarter === 'ALL' ? spYear : `${spQuarter} ${spYear}`})`}
+          subtitle={`${spMetric === 'orderValue' ? 'Order value (₹)' : 'Win rate (%)'} by salesperson (${spQuarter === 'ALL' ? spYear : `${spQuarter} ${spYear}`})`}
           actionText="Full Report"
           actionLink="/reports/salesperson-scorecard"
           isLoading={spLoading}
-          isEmpty={!spLoading && spData.length === 0}
-          emptyTitle="No salesperson data"
-          emptyDescription="No salesperson activity recorded for the selected period."
         >
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3 text-[11px] text-text-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-[#0076BA]" />
-                  Order Value (₹)
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
-                  Win %
-                </span>
+              <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                {[
+                  { id: 'orderValue', label: 'Order Value' },
+                  { id: 'winPercent', label: 'Win %' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSpMetric(opt.id)}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                      spMetric === opt.id
+                        ? 'bg-primary text-white'
+                        : 'text-text-muted hover:text-heading'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1063,15 +1311,21 @@ export default function SalesCrmTab({
               </div>
             </div>
 
+            {spData.length === 0 ? (
+              <EmptyState
+                title="No salesperson data"
+                description="No salesperson activity recorded for the selected period."
+              />
+            ) : (
             <div className="w-full overflow-x-auto">
               <div
                 className="h-[240px] [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none"
                 style={{ minWidth: `${Math.max(420, spData.length * 88)}px` }}
               >
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart
-                    data={spData}
-                    margin={{ top: 12, right: 8, left: 4, bottom: 0 }}
+                  <BarChart
+                    data={[...spData].sort((a, b) => (b[spMetric] || 0) - (a[spMetric] || 0) || (b.orderValue || 0) - (a.orderValue || 0))}
+                    margin={{ top: 18, right: 12, left: 4, bottom: 0 }}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -1091,48 +1345,41 @@ export default function SalesCrmTab({
                       axisLine={false}
                     />
                     <YAxis
-                      yAxisId="left"
-                      width={68}
-                      tickFormatter={(v) => formatCompactINR(v)}
+                      width={spMetric === 'orderValue' ? 68 : 44}
+                      domain={spMetric === 'winPercent' ? [0, 100] : ['auto', 'auto']}
+                      tickFormatter={(v) => (spMetric === 'orderValue' ? formatCompactINR(v) : `${v}%`)}
                       stroke={chartColors.textMuted || '#94A3B8'}
                       fontSize={11}
                       tickLine={false}
                       axisLine={false}
                     />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      width={40}
-                      domain={[0, 100]}
-                      tickFormatter={(v) => `${v}%`}
-                      stroke="#16A34A"
-                      fontSize={11}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                  <RechartsTooltip content={<CustomSalespersonTooltip />} />
-                  <Bar
-                    yAxisId="left"
-                    dataKey="orderValue"
-                    name="Order Value"
-                    fill="#0076BA"
-                    radius={[6, 6, 0, 0]}
-                    barSize={28}
-                  />
-                  <Line
-                    yAxisId="right"
-                    type="monotone"
-                    dataKey="winPercent"
-                    name="Win %"
-                    stroke="#16A34A"
-                    strokeWidth={2.5}
-                    dot={{ r: 4, fill: '#16A34A', strokeWidth: 2, stroke: '#FFFFFF' }}
-                    activeDot={{ r: 6 }}
-                  />
-                  </ComposedChart>
+                    <RechartsTooltip content={<CustomSalespersonTooltip />} />
+                    <Bar
+                      dataKey={spMetric}
+                      name={spMetric === 'orderValue' ? 'Order Value' : 'Win %'}
+                      fill={spMetric === 'orderValue' ? '#0076BA' : '#16A34A'}
+                      radius={[6, 6, 0, 0]}
+                      barSize={28}
+                    >
+                      <LabelList
+                        dataKey={spMetric}
+                        position="top"
+                        formatter={(v) =>
+                          spMetric === 'orderValue'
+                            ? Number(v) > 0
+                              ? formatCompactINR(v)
+                              : ''
+                            : `${Number(v || 0).toFixed(0)}%`
+                        }
+                        fill={chartColors.textMuted || '#64748B'}
+                        fontSize={10}
+                      />
+                    </Bar>
+                  </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
+            )}
           </div>
         </ChartCard>
 
@@ -1142,9 +1389,6 @@ export default function SalesCrmTab({
           actionText="Full Report"
           actionLink="/reports/sales-cycle"
           isLoading={cycleLoading}
-          isEmpty={!cycleLoading && cycleData.length === 0}
-          emptyTitle="No sales cycle data"
-          emptyDescription="No completed cycle records found for the selected filters."
         >
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1194,6 +1438,12 @@ export default function SalesCrmTab({
               </div>
             </div>
 
+            {cycleData.length === 0 ? (
+              <EmptyState
+                title="No sales cycle data"
+                description="No completed cycle records found for the selected filters."
+              />
+            ) : (
             <div className="w-full overflow-x-auto">
               <div
                 className="h-[240px] [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none"
@@ -1278,11 +1528,313 @@ export default function SalesCrmTab({
                 </ResponsiveContainer>
               </div>
             </div>
+            )}
           </div>
         </ChartCard>
       </div>
 
-      {/* ── 5. Lead Channel Performance ─────────────────────────────────────── */}
+      {/* ── 5. Region-wise Salesperson Business & Region-wise Product Sales ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <ChartCard
+          title="Region-wise Salesperson Business"
+        subtitle={
+          spRegionMetric === 'orderValue'
+            ? 'Order value (₹ incl. tax) by salesperson per region'
+            : spRegionMetric === 'orders'
+              ? 'Confirmed orders by salesperson per region'
+              : 'Inquiries handled by salesperson per region'
+        }
+        minHeight="min-h-0"
+        isLoading={regionSpLoading}
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                {[
+                  { id: 'orderValue', label: 'Order Value' },
+                  { id: 'inquiries', label: 'Inquiries' },
+                  { id: 'orders', label: 'Orders' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSpRegionMetric(opt.id)}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                      spRegionMetric === opt.id
+                        ? 'bg-primary text-white'
+                        : 'text-text-muted hover:text-heading'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="w-full sm:w-48">
+                <SearchableSelect
+                  id="sp-region-filter"
+                  value={spRegionId}
+                  onChange={(e) => setSpRegionId(e.target.value)}
+                  options={spRegionOptions}
+                  placeholder="Region"
+                />
+              </div>
+            </div>
+          </div>
+
+          {regionSpChartData.length === 0 ? (
+            <EmptyState
+              title="No regional salesperson data"
+              description="No salesperson activity recorded for the selected region and metric."
+            />
+          ) : (
+          <>
+          <div className="w-full overflow-x-auto">
+            <div
+              className="w-full h-[250px] [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none"
+              style={{ minWidth: `${Math.max(360, regionSpChartData.length * 160)}px` }}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={regionSpChartData}
+                  margin={{ top: 24, right: 16, left: 4, bottom: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={chartColors.border || 'rgba(148, 163, 184, 0.2)'}
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="regionName"
+                    interval={0}
+                    tickFormatter={(v) => {
+                      const s = String(v || '').trim();
+                      return s.length > 22 ? `${s.slice(0, 21)}…` : s;
+                    }}
+                    stroke={chartColors.textMuted || '#64748B'}
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    width={spRegionMetric === 'orderValue' ? 68 : 40}
+                    allowDecimals={spRegionMetric === 'orderValue'}
+                    tickFormatter={(v) =>
+                      spRegionMetric === 'orderValue' ? formatCompactINR(v) : v
+                    }
+                    stroke={chartColors.textMuted || '#94A3B8'}
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <RechartsTooltip
+                    content={<CustomRegionSalespersonTooltip metric={spRegionMetric} />}
+                  />
+                  {regionSpSeries.map((s) => (
+                    <Bar
+                      key={s.name}
+                      dataKey={s.name}
+                      stackId="regSp"
+                      fill={s.color}
+                      barSize={44}
+                      radius={[3, 3, 0, 0]}
+                    />
+                  ))}
+                  <Bar
+                    dataKey="__labelAnchor"
+                    stackId="regSp"
+                    fill="transparent"
+                    barSize={44}
+                    isAnimationActive={false}
+                  >
+                    <LabelList
+                      dataKey="__total"
+                      position="top"
+                      formatter={(v) =>
+                        spRegionMetric === 'orderValue' ? formatCompactINR(v) : v
+                      }
+                      style={{
+                        fill: chartColors.textMuted || '#475569',
+                        fontSize: 11,
+                        fontWeight: 700,
+                      }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-text-muted">
+            {regionSpSeries.map((s) => (
+              <span key={s.name} className="inline-flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-xs shrink-0"
+                  style={{ backgroundColor: s.color }}
+                />
+                {s.name}
+              </span>
+            ))}
+          </div>
+          </>
+          )}
+        </div>
+        </ChartCard>
+
+        <ChartCard
+          title="Top 5 Products by Region"
+          subtitle={
+            prodMetric === 'orderValue'
+              ? 'Top products by region (line value before tax)'
+              : 'Ordered quantity by product per region'
+          }
+          minHeight="min-h-0"
+          isLoading={regionProdLoading}
+        >
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                  {[
+                    { id: 'orderValue', label: 'Order Value' },
+                    { id: 'orderedQuantity', label: 'Qty' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setProdMetric(opt.id)}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                        prodMetric === opt.id
+                          ? 'bg-primary text-white'
+                          : 'text-text-muted hover:text-heading'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="w-[calc(50%-0.2rem)] sm:w-36">
+                  <SearchableSelect
+                    id="prod-region-filter"
+                    value={prodRegionId}
+                    onChange={(e) => setProdRegionId(e.target.value)}
+                    options={spRegionOptions}
+                    placeholder="Region"
+                  />
+                </div>
+                <div className="w-[calc(50%-0.2rem)] sm:w-40">
+                  <SearchableSelect
+                    id="prod-category-filter"
+                    value={prodCategoryId}
+                    onChange={(e) => setProdCategoryId(e.target.value)}
+                    options={prodCategoryOptions}
+                    placeholder="Category"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {regionProdChartData.length === 0 ? (
+              <EmptyState
+                title="No regional product sales"
+                description="No confirmed inquiry-linked product sales found for the selected filters."
+              />
+            ) : (
+            <>
+            <div className="w-full overflow-x-auto">
+              <div
+                className="w-full h-[250px] [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none"
+                style={{ minWidth: `${Math.max(360, regionProdChartData.length * 160)}px` }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={regionProdChartData}
+                    margin={{ top: 24, right: 16, left: 4, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke={chartColors.border || 'rgba(148, 163, 184, 0.2)'}
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="regionName"
+                      interval={0}
+                      tickFormatter={(v) => {
+                        const s = String(v || '').trim();
+                        return s.length > 22 ? `${s.slice(0, 21)}…` : s;
+                      }}
+                      stroke={chartColors.textMuted || '#64748B'}
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      width={prodMetric === 'orderValue' ? 68 : 44}
+                      allowDecimals={prodMetric === 'orderValue'}
+                      tickFormatter={(v) =>
+                        prodMetric === 'orderValue' ? formatCompactINR(v) : v
+                      }
+                      stroke={chartColors.textMuted || '#94A3B8'}
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <RechartsTooltip
+                      content={<CustomRegionProductTooltip metric={prodMetric} />}
+                    />
+                    {regionProdSeries.map((s) => (
+                      <Bar
+                        key={s.name}
+                        dataKey={s.name}
+                        stackId="regProd"
+                        fill={s.color}
+                        barSize={44}
+                        radius={[3, 3, 0, 0]}
+                      />
+                    ))}
+                    <Bar
+                      dataKey="__labelAnchor"
+                      stackId="regProd"
+                      fill="transparent"
+                      barSize={44}
+                      isAnimationActive={false}
+                    >
+                      <LabelList
+                        dataKey="__total"
+                        position="top"
+                        formatter={(v) =>
+                          prodMetric === 'orderValue' ? formatCompactINR(v) : v
+                        }
+                        style={{
+                          fill: chartColors.textMuted || '#475569',
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-text-muted">
+              {regionProdSeries.map((s) => (
+                <span key={s.name} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs shrink-0"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span className="max-w-[140px] truncate" title={s.name}>
+                    {s.name}
+                  </span>
+                </span>
+              ))}
+            </div>
+            </>
+            )}
+          </div>
+        </ChartCard>
+      </div>
+
+      {/* ── 6. Lead Channel Performance ─────────────────────────────────────── */}
       {SHOW_LEAD_CHANNEL_PERFORMANCE && (
       <ChartCard
         title="Lead Channel Performance"

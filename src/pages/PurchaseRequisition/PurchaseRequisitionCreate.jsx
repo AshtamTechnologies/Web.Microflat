@@ -4,7 +4,7 @@
  */
 
 import { useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   IconAttachment,
   IconBack,
@@ -56,6 +56,12 @@ import ItemsEditor from './components/ItemsEditor';
 
 export default function PurchaseRequisitionCreate() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const backPath = location.state?.from || '/purchase-requisition';
+  const backLabel =
+    location.state?.from === '/dashboard'
+      ? 'Back to Dashboard'
+      : 'Back to Purchase Requisition';
   const { getNextPRNumber, createPR } = usePurchaseRequisitionContext();
 
   const generatedPRNumber = getNextPRNumber();
@@ -209,9 +215,9 @@ export default function PurchaseRequisitionCreate() {
             variant="secondary"
             size="sm"
             icon={IconBack}
-            onClick={() => navigate('/purchase-requisition')}
+            onClick={() => navigate(backPath)}
           >
-            Back to Purchase Requisition
+            {backLabel}
           </Button>
         }
         badge={
@@ -222,7 +228,7 @@ export default function PurchaseRequisitionCreate() {
         actions={
           <div className="flex items-center gap-2">
             <CancelButton
-              onClick={() => navigate('/purchase-requisition')}
+              onClick={() => navigate(backPath)}
               size="sm"
             />
             <SaveButton
@@ -455,7 +461,7 @@ export default function PurchaseRequisitionCreate() {
       {/* ── Section 3: Bottom Form Actions ── */}
       <div className="mf-form-actions">
         <CancelButton
-          onClick={() => navigate('/purchase-requisition')}
+          onClick={() => navigate(backPath)}
           className="w-full sm:w-auto"
         />
 

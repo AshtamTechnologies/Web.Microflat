@@ -2055,11 +2055,13 @@ export default function QuotationFormPage() {
     navigate(returnPath || (isRevisionMode ? `/quotations/${id}` : '/quotations'));
   };
 
-  const backLabel = returnPath?.startsWith('/inquiries/')
-    ? 'Back to Inquiry'
-    : returnPath === '/inquiries'
-      ? 'Back to Inquiries'
-      : `Back to ${isRevisionMode ? 'Quotation' : 'Quotations'}`;
+  const backLabel = returnPath === '/dashboard'
+    ? 'Back to Dashboard'
+    : returnPath?.startsWith('/inquiries/')
+      ? 'Back to Inquiry'
+      : returnPath === '/inquiries'
+        ? 'Back to Inquiries'
+        : `Back to ${isRevisionMode ? 'Quotation' : 'Quotations'}`;
 
   // Scroll to first invalid compulsory field helper
   const scrollToField = (fieldId, errorMessage) => {
