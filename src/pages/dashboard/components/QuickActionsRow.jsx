@@ -56,6 +56,7 @@ export default function QuickActionsRow({ className = '' }) {
           <Link
             key={action.path}
             to={action.path}
+            state={{ from: '/dashboard' }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all duration-150 shadow-2xs hover:shadow-xs hover:-translate-y-0.5 active:translate-y-0 ${action.color}`}
           >
             <Icon size={14} aria-hidden="true" />
