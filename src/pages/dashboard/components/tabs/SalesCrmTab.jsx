@@ -658,10 +658,9 @@ export default function SalesCrmTab({
     })),
   ];
 
-  // Section-level state for Salesperson Performance (Single-axis BarChart with Metric Toggle)
+  // Section-level state for Salesperson Performance (Single-axis Order Value BarChart)
   const [spYear, setSpYear] = useState(String(currentYear));
   const [spQuarter, setSpQuarter] = useState(currentQuarter);
-  const [spMetric, setSpMetric] = useState('orderValue'); // 'orderValue' | 'winPercent'
   const [spData, setSpData] = useState([]);
   const [spLoading, setSpLoading] = useState(false);
 
@@ -1262,31 +1261,16 @@ export default function SalesCrmTab({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <ChartCard
           title="Salesperson Performance"
-          subtitle={`${spMetric === 'orderValue' ? 'Order value (₹)' : 'Win rate (%)'} by salesperson (${spQuarter === 'ALL' ? spYear : `${spQuarter} ${spYear}`})`}
+          subtitle={`Order value (₹) by salesperson (${spQuarter === 'ALL' ? spYear : `${spQuarter} ${spYear}`})`}
           actionText="Full Report"
           actionLink="/reports/salesperson-scorecard"
           isLoading={spLoading}
         >
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
-                {[
-                  { id: 'orderValue', label: 'Order Value' },
-                  { id: 'winPercent', label: 'Win %' },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSpMetric(opt.id)}
-                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                      spMetric === opt.id
-                        ? 'bg-primary text-white'
-                        : 'text-text-muted hover:text-heading'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#0076BA]" />
+                <span>Order Value (₹)</span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1324,7 +1308,7 @@ export default function SalesCrmTab({
               >
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={[...spData].sort((a, b) => (b[spMetric] || 0) - (a[spMetric] || 0) || (b.orderValue || 0) - (a.orderValue || 0))}
+                    data={[...spData].sort((a, b) => (b.orderValue || 0) - (a.orderValue || 0))}
                     margin={{ top: 18, right: 12, left: 4, bottom: 0 }}
                   >
                     <CartesianGrid
@@ -1345,9 +1329,8 @@ export default function SalesCrmTab({
                       axisLine={false}
                     />
                     <YAxis
-                      width={spMetric === 'orderValue' ? 68 : 44}
-                      domain={spMetric === 'winPercent' ? [0, 100] : ['auto', 'auto']}
-                      tickFormatter={(v) => (spMetric === 'orderValue' ? formatCompactINR(v) : `${v}%`)}
+                      width={68}
+                      tickFormatter={(v) => formatCompactINR(v)}
                       stroke={chartColors.textMuted || '#94A3B8'}
                       fontSize={11}
                       tickLine={false}
@@ -1355,22 +1338,16 @@ export default function SalesCrmTab({
                     />
                     <RechartsTooltip content={<CustomSalespersonTooltip />} />
                     <Bar
-                      dataKey={spMetric}
-                      name={spMetric === 'orderValue' ? 'Order Value' : 'Win %'}
-                      fill={spMetric === 'orderValue' ? '#0076BA' : '#16A34A'}
+                      dataKey="orderValue"
+                      name="Order Value"
+                      fill="#0076BA"
                       radius={[6, 6, 0, 0]}
                       barSize={28}
                     >
                       <LabelList
-                        dataKey={spMetric}
+                        dataKey="orderValue"
                         position="top"
-                        formatter={(v) =>
-                          spMetric === 'orderValue'
-                            ? Number(v) > 0
-                              ? formatCompactINR(v)
-                              : ''
-                            : `${Number(v || 0).toFixed(0)}%`
-                        }
+                        formatter={(v) => (Number(v) > 0 ? formatCompactINR(v) : '')}
                         fill={chartColors.textMuted || '#64748B'}
                         fontSize={10}
                       />
