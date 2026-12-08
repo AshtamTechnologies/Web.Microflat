@@ -441,24 +441,34 @@ export function quotationDetailFromApi(dto = {}) {
     negotiations,
     documents,
     revisions,
-    mailLogs: Array.isArray(dto.emailLogs)
-      ? dto.emailLogs.map((log) => {
+    mailLogs: (Array.isArray(dto.emailLogs)
+      ? dto.emailLogs
+      : Array.isArray(latestRev.emailLogs)
+        ? latestRev.emailLogs
+        : []
+    ).map((log) => {
         const isSuccess = log.isSuccess !== undefined ? Boolean(log.isSuccess) : (log.result === 'Success');
         const sentAt = log.sentOn ? String(log.sentOn).replace('T', ' ').slice(0, 16) : (log.sentAt || '');
         return {
           id: Number.isInteger(log.id) ? log.id : null,
           sentAt,
           sentOn: log.sentOn || sentAt,
+          sentByUserId: log.sentByUserId ?? null,
+          sentByName: log.sentByName || '',
+          fromAddress: log.fromAddress || '',
           to: log.toAddress || log.to || '',
+          toAddress: log.toAddress || log.to || '',
           cc: log.ccAddress || log.cc || '',
+          ccAddress: log.ccAddress || log.cc || '',
           subject: log.subject || '',
+          body: log.body || '',
           revisionNo: log.revisionNo ?? log.quotationRevisionNo ?? 0,
           result: log.result || (isSuccess ? 'Success' : 'Failed'),
           isSuccess,
           error: log.errorMessage || log.error || '',
+          errorMessage: log.errorMessage || log.error || '',
         };
-      })
-      : [],
+      }),
     // Task 61 PO Fields
     poReceived,
     poDetails,

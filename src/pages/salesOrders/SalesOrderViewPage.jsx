@@ -20,6 +20,7 @@ import {
   IconSalesOrder,
   IconSend,
   IconUpload,
+  IconView,
 } from '../../constants/icons';
 import { proformaInvoiceService } from '../../services';
 import CreateProformaInvoiceModal from '../proformaInvoices/components/CreateProformaInvoiceModal';
@@ -35,6 +36,7 @@ import {
   Td,
   EmptyState,
   FormattedHtmlBlock,
+  IconButton,
 } from '../../components/ui';
 import { useSalesOrdersContext } from '../../context/SalesOrdersContext';
 import {
@@ -42,13 +44,14 @@ import {
   getOrderStatusBadgeVariant,
   TAX_TREATMENTS,
 } from '../../models/salesOrders/orderConfirmationModel';
-import { formatDate } from '../../utils/dateUtils';
+import { formatDate, formatDateTime } from '../../utils/dateUtils';
 import { isHtmlMarkup } from '../../utils/htmlUtils';
 import { triggerPdfDownload } from '../../utils/fileHelpers';
 import useColumnResize from '../../hooks/useColumnResize';
 import ChangeOrderStatusModal from './components/ChangeOrderStatusModal';
 import UploadOrderDocumentModal from './components/UploadOrderDocumentModal';
 import SendOrderMailModal from './components/SendOrderMailModal';
+import MailLogViewModal from '../../components/common/MailLogViewModal';
 
 function formatAddressForDisplay(a) {
   if (!a) return '—';
@@ -133,6 +136,7 @@ export default function SalesOrderViewPage() {
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isMailModalOpen, setIsMailModalOpen] = useState(false);
+  const [viewingMailLog, setViewingMailLog] = useState(null);
   const [isCreatePiModalOpen, setIsCreatePiModalOpen] = useState(false);
   const [proformaInvoices, setProformaInvoices] = useState([]);
   const [isLoadingPis, setIsLoadingPis] = useState(false);
@@ -1042,13 +1046,14 @@ export default function SalesOrderViewPage() {
                   <Th>CC</Th>
                   <Th>SUBJECT</Th>
                   <Th>STATUS</Th>
+                  <Th className="text-center">ACTIONS</Th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {order.emailLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-surface/40 transition-colors text-xs">
-                    <Td className="font-mono text-text-muted whitespace-nowrap">
-                      {log.sentAt}
+                    <Td className="text-text-muted whitespace-nowrap">
+                      {formatDateTime(log.sentOn || log.sentAt)}
                     </Td>
                     <Td className="font-medium text-heading">{log.to}</Td>
                     <Td className="text-text-muted">{log.cc || '—'}</Td>
@@ -1060,6 +1065,16 @@ export default function SalesOrderViewPage() {
                       >
                         {log.result}
                       </Badge>
+                    </Td>
+                    <Td className="text-center">
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        title="View Email"
+                        aria-label="View Email"
+                        icon={<IconView size={14} />}
+                        onClick={() => setViewingMailLog(log)}
+                      />
                     </Td>
                   </tr>
                 ))}
@@ -1103,6 +1118,12 @@ export default function SalesOrderViewPage() {
         onClose={() => setIsMailModalOpen(false)}
         order={order}
         onSuccess={reloadOrderDetail}
+      />
+
+      <MailLogViewModal
+        isOpen={Boolean(viewingMailLog)}
+        onClose={() => setViewingMailLog(null)}
+        log={viewingMailLog}
       />
     </div>
   );
