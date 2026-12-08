@@ -10,6 +10,7 @@ import { normalizeApiError } from '../../utils/apiError';
 import {
   quotationListItemFromApi,
   quotationDetailFromApi,
+  quotationRevisionDetailFromApi,
   quotationNegotiationFromApi,
   quotationDocumentFromApi,
   buildCreateQuotationPayload,
@@ -220,7 +221,23 @@ export async function getRevisionById(revId) {
   try {
     const validRevId = cleanId(revId);
     const response = await axiosInstance.get(QUOTATION_ENDPOINTS.REVISION_BY_ID(validRevId));
-    return quotationDetailFromApi(response.data);
+    return quotationRevisionDetailFromApi(response.data);
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+/**
+ * 10c. List documents of a revision
+ * GET /api/quotation-revisions/{revId}/documents
+ * @param {number|string} revId
+ */
+export async function listRevisionDocuments(revId) {
+  try {
+    const validRevId = cleanId(revId);
+    const response = await axiosInstance.get(QUOTATION_ENDPOINTS.REVISION_DOCUMENTS(validRevId));
+    const items = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+    return items.map(quotationDocumentFromApi).filter(Boolean);
   } catch (err) {
     throw normalizeApiError(err);
   }
@@ -362,7 +379,8 @@ export async function listRevisionNegotiations(revisionId) {
  * 13. Send Quotation Email
  * POST /api/quotation-revisions/{revisionId}/send-email
  * @param {number|string} revisionId
- * @param {{ toAddress?: string, ccAddress?: string, subject?: string, body?: string }} mailData
+ * @param {{ toAddress?: string, ccAddress?: string, subject?: string, body?: string, attachmentDocumentIds?: number[] }} mailData
+ *   attachmentDocumentIds: omitted => server attaches latest QUOTATION_PDF; [] => no attachments; [ids] => exactly those.
  */
 export async function sendQuotationEmail(revisionId, mailData = {}) {
   try {
@@ -373,6 +391,11 @@ export async function sendQuotationEmail(revisionId, mailData = {}) {
       subject: mailData.subject || null,
       body: mailData.body || null,
     };
+    if (Array.isArray(mailData.attachmentDocumentIds)) {
+      body.attachmentDocumentIds = mailData.attachmentDocumentIds
+        .map((v) => Number(v))
+        .filter((v) => Number.isInteger(v));
+    }
     const response = await axiosInstance.post(QUOTATION_ENDPOINTS.SEND_EMAIL(validRevId), body);
     return response.data;
   } catch (err) {

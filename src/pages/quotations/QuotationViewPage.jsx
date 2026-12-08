@@ -33,6 +33,7 @@ import {
   IconMail,
   IconDelete,
   IconInfo,
+  IconView,
 } from '../../constants/icons';
 import {
   PageHeader,
@@ -48,16 +49,18 @@ import {
   ConfirmModal,
   FormattedHtmlBlock,
   DataTable,
+  IconButton,
 } from '../../components/ui';
 import { useQuotationsContext } from '../../context/QuotationsContext';
 import { clientService, quotationService } from '../../services';
 import { formatCurrency } from '../../mocks/quotations';
 import { formatAddressValue } from '../../models/quotations/quotationModel';
-import { formatDate } from '../../utils/dateUtils';
+import { formatDate, formatDateTime } from '../../utils/dateUtils';
 import { isHtmlMarkup } from '../../utils/htmlUtils';
 import ChangeStatusModal from './components/ChangeStatusModal';
 import RecordPOModal from './components/RecordPOModal';
 import AddNegotiationModal from './components/AddNegotiationModal';
+import MailLogViewModal from '../../components/common/MailLogViewModal';
 import EditNegotiationModal from './components/EditNegotiationModal';
 import UploadDocumentModal from './components/UploadDocumentModal';
 import SendQuotationMailModal from './components/SendQuotationMailModal';
@@ -178,6 +181,78 @@ export default function QuotationViewPage() {
       : 0;
   });
 
+  // Historical revisions cache and loading state (F7: Fetch full lines from /api/quotation-revisions/{id})
+  const [historicalRevisions, setHistoricalRevisions] = useState({});
+  const [isLoadingHistoricalRev, setIsLoadingHistoricalRev] = useState(false);
+
+  useEffect(() => {
+    if (quotation?.currentRevision !== undefined) {
+      setSelectedRevNo(quotation.currentRevision);
+    } else if (quotation?.revisions?.length) {
+      const maxNo = Math.max(...quotation.revisions.map((r) => Number(r.revisionNo ?? 0)));
+      setSelectedRevNo(maxNo);
+    }
+  }, [quotation?.currentRevision, quotation?.revisions]);
+
+  const isViewingLatestRev = selectedRevNo === latestRevisionNo;
+
+  const selectedRevSummary = useMemo(() => {
+    if (!quotation?.revisions || quotation.revisions.length === 0) return null;
+    return quotation.revisions.find((r) => (r.revisionNo ?? 0) === selectedRevNo) || null;
+  }, [quotation?.revisions, selectedRevNo]);
+
+  useEffect(() => {
+    if (isViewingLatestRev) return;
+    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
+    if (!revId) return;
+
+    if (historicalRevisions[revId]) return;
+
+    let isMounted = true;
+    setIsLoadingHistoricalRev(true);
+    quotationService
+      .getRevisionById(revId)
+      .then((detail) => {
+        if (isMounted && detail) {
+          setHistoricalRevisions((prev) => ({
+            ...prev,
+            [revId]: detail,
+          }));
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load historical revision:', err);
+        toast.error(`Could not load Revision ${selectedRevNo} details`);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingHistoricalRev(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isViewingLatestRev, selectedRevSummary, selectedRevNo, historicalRevisions]);
+
+  const activeHistoricalDetail = useMemo(() => {
+    if (isViewingLatestRev) return null;
+    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
+    return revId ? historicalRevisions[revId] : null;
+  }, [isViewingLatestRev, selectedRevSummary, historicalRevisions]);
+
+  // Per-revision tab data: latest revision uses quotation-level data, older ones use the fetched revision.
+  const displayNegotiations = useMemo(
+    () => (isViewingLatestRev ? quotation?.negotiations : activeHistoricalDetail?.negotiations) || [],
+    [isViewingLatestRev, quotation?.negotiations, activeHistoricalDetail?.negotiations]
+  );
+  const displayDocuments = useMemo(
+    () => (isViewingLatestRev ? quotation?.documents : activeHistoricalDetail?.documents) || [],
+    [isViewingLatestRev, quotation?.documents, activeHistoricalDetail?.documents]
+  );
+  const displayMailLogs = useMemo(
+    () => (isViewingLatestRev ? quotation?.mailLogs : activeHistoricalDetail?.mailLogs) || [],
+    [isViewingLatestRev, quotation?.mailLogs, activeHistoricalDetail?.mailLogs]
+  );
+
   const [downloadingDocId, setDownloadingDocId] = useState(null);
 
   const handleDownloadDocument = async (doc) => {
@@ -196,14 +271,14 @@ export default function QuotationViewPage() {
 
   // Sort documents newest-first (by uploadedAt / uploadedOn, then id descending)
   const documentsData = useMemo(() => {
-    const docs = quotation?.documents || [];
+    const docs = displayDocuments;
     return [...docs].sort((a, b) => {
       const tA = new Date(a.uploadedAt || a.uploadedOn || 0).getTime();
       const tB = new Date(b.uploadedAt || b.uploadedOn || 0).getTime();
       if (tB !== tA) return tB - tA;
       return (Number(b.id) || 0) - (Number(a.id) || 0);
     });
-  }, [quotation?.documents]);
+  }, [displayDocuments]);
 
   const isGeneratedQuotationPdf = (doc) =>
     String(doc?.documentTypeCode || '').toUpperCase() === 'QUOTATION_PDF' ||
@@ -482,8 +557,8 @@ export default function QuotationViewPage() {
         size: 160,
         minSize: 120,
         cell: (info) => (
-          <span className="font-mono text-xs text-text-muted">
-            {info.getValue() || '—'}
+          <span className="font-mono text-xs text-text-muted whitespace-nowrap">
+            {formatDateTime(info.row.original.sentOn || info.getValue())}
           </span>
         ),
       }),
@@ -536,10 +611,28 @@ export default function QuotationViewPage() {
           );
         },
       }),
+      mailLogColumnHelper.display({
+        id: 'actions',
+        header: 'ACTIONS',
+        size: 80,
+        minSize: 70,
+        cell: (info) => (
+          <div className="flex justify-center">
+            <IconButton
+              size="sm"
+              variant="ghost"
+              title="View Email"
+              aria-label="View Email"
+              icon={<IconView size={14} />}
+              onClick={() => setViewingMailLog(info.row.original)}
+            />
+          </div>
+        ),
+      }),
     ];
   }, []);
 
-  const mailLogsData = useMemo(() => quotation?.mailLogs || [], [quotation?.mailLogs]);
+  const mailLogsData = displayMailLogs;
 
   const mailLogsTable = useReactTable({
     data: mailLogsData,
@@ -706,6 +799,7 @@ export default function QuotationViewPage() {
   const [isDeleteNegModalOpen, setIsDeleteNegModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isMailModalOpen, setIsMailModalOpen] = useState(false);
+  const [viewingMailLog, setViewingMailLog] = useState(null);
   const [isConfirmApprovalOpen, setIsConfirmApprovalOpen] = useState(false);
   const [isLetterHeaderModalOpen, setIsLetterHeaderModalOpen] = useState(false);
   const [letterHeaderSaved, setLetterHeaderSaved] = useState(false);
@@ -714,64 +808,6 @@ export default function QuotationViewPage() {
   // Active Tab: 'overview' | 'revisions' | 'negotiation' | 'documents' | 'mail'
   const [activeTab, setActiveTab] = useState('overview');
   const [expandedDescIds, setExpandedDescIds] = useState(() => new Set());
-
-  // Historical revisions cache and loading state (F7: Fetch full lines from /api/quotation-revisions/{id})
-  const [historicalRevisions, setHistoricalRevisions] = useState({});
-  const [isLoadingHistoricalRev, setIsLoadingHistoricalRev] = useState(false);
-
-  useEffect(() => {
-    if (quotation?.currentRevision !== undefined) {
-      setSelectedRevNo(quotation.currentRevision);
-    } else if (quotation?.revisions?.length) {
-      const maxNo = Math.max(...quotation.revisions.map((r) => Number(r.revisionNo ?? 0)));
-      setSelectedRevNo(maxNo);
-    }
-  }, [quotation?.currentRevision, quotation?.revisions]);
-
-  const isViewingLatestRev = selectedRevNo === latestRevisionNo;
-
-  const selectedRevSummary = useMemo(() => {
-    if (!quotation?.revisions || quotation.revisions.length === 0) return null;
-    return quotation.revisions.find((r) => (r.revisionNo ?? 0) === selectedRevNo) || null;
-  }, [quotation?.revisions, selectedRevNo]);
-
-  useEffect(() => {
-    if (isViewingLatestRev) return;
-    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
-    if (!revId) return;
-
-    if (historicalRevisions[revId]) return;
-
-    let isMounted = true;
-    setIsLoadingHistoricalRev(true);
-    quotationService
-      .getRevisionById(revId)
-      .then((detail) => {
-        if (isMounted && detail) {
-          setHistoricalRevisions((prev) => ({
-            ...prev,
-            [revId]: detail,
-          }));
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to load historical revision:', err);
-        toast.error(`Could not load Revision ${selectedRevNo} details`);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoadingHistoricalRev(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isViewingLatestRev, selectedRevSummary, selectedRevNo, historicalRevisions]);
-
-  const activeHistoricalDetail = useMemo(() => {
-    if (isViewingLatestRev) return null;
-    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
-    return revId ? historicalRevisions[revId] : null;
-  }, [isViewingLatestRev, selectedRevSummary, historicalRevisions]);
 
   const activeRevision = useMemo(() => {
     if (!quotation || !quotation.revisions || quotation.revisions.length === 0) return null;
@@ -1022,9 +1058,9 @@ export default function QuotationViewPage() {
   const tabs = [
     { id: 'overview', label: 'Overview' },
     { id: 'revisions', label: `Revisions (${quotation.revisions?.length || 1})` },
-    { id: 'negotiation', label: `Negotiation (${quotation.negotiations?.length || 0})` },
-    { id: 'documents', label: `Documents (${quotation.documents?.length || 0})` },
-    { id: 'mail', label: `Mail Log (${quotation.mailLogs?.length || 0})` },
+    { id: 'negotiation', label: `Negotiation (${displayNegotiations.length})` },
+    { id: 'documents', label: `Documents (${displayDocuments.length})` },
+    { id: 'mail', label: `Mail Log (${displayMailLogs.length})` },
   ];
 
   return (
@@ -1199,22 +1235,31 @@ export default function QuotationViewPage() {
               {isGeneratingPdf ? 'Generating...' : 'Generate PDF'}
             </Button>
 
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4)}
-              title={
-                quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4)
-                  ? quotation.approvalStatus === 2
-                    ? 'Approval is pending — wait for internal review before sending to customer'
-                    : 'Quotation was rejected — resubmit for approval before sending to customer'
-                  : undefined
-              }
-              onClick={() => setIsMailModalOpen(true)}
-              icon={<IconSend size={14} />}
-            >
-              Send Mail
-            </Button>
+            {!(
+              quotation.approvalStatus !== 2 &&
+              !quotation.pendingApprovalRequestId &&
+              quotation.approvalStatus !== 3 &&
+              quotation.approvalStatus !== 6 &&
+              quotation.approvalStatus !== 4 &&
+              quotation.canSubmitForApproval
+            ) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4)}
+                title={
+                  quotation.status === 'Draft' && (quotation.approvalStatus === 2 || quotation.approvalStatus === 4)
+                    ? quotation.approvalStatus === 2
+                      ? 'Approval is pending — wait for internal review before sending to customer'
+                      : 'Quotation was rejected — resubmit for approval before sending to customer'
+                    : undefined
+                }
+                onClick={() => setIsMailModalOpen(true)}
+                icon={<IconSend size={14} />}
+              >
+                Send Mail
+              </Button>
+            )}
 
             {/* Approval Button — state depends on approvalStatus */}
             {(() => {
@@ -1915,12 +1960,11 @@ export default function QuotationViewPage() {
 
       {/* ── TAB 3: NEGOTIATION ── */}
       {activeTab === 'negotiation' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-text-muted">
-              Log commercial meetings, client counter-offers, and agreed pricing adjustments.
-            </p>
-            {!quotation.poReceived && quotation.status !== 'Confirmed' && quotation.status !== 'PO Received' && (
+        <Card
+          title="Negotiation Log"
+          subtitle="Log commercial meetings, client counter-offers, and agreed pricing adjustments."
+          actions={
+            !quotation.poReceived && quotation.status !== 'Confirmed' && quotation.status !== 'PO Received' ? (
               <Button
                 variant="primary"
                 size="sm"
@@ -1929,11 +1973,12 @@ export default function QuotationViewPage() {
               >
                 Add Stage
               </Button>
-            )}
-          </div>
-
-          {(quotation.negotiations || []).length === 0 ? (
-            <div className="p-12 text-center bg-card dark:bg-card-dark rounded-xl border border-border">
+            ) : null
+          }
+          padding="none"
+        >
+          {displayNegotiations.length === 0 ? (
+            <div className="p-12 text-center">
               <p className="text-xs text-text-muted">No negotiation stages recorded yet.</p>
               {!quotation.poReceived && quotation.status !== 'Confirmed' && quotation.status !== 'PO Received' && (
                 <Button
@@ -1947,106 +1992,107 @@ export default function QuotationViewPage() {
               )}
             </div>
           ) : (
-            <div className="max-h-[500px] overflow-y-auto pr-2 space-y-3 relative before:absolute before:inset-0 before:left-5 before:w-0.5 before:bg-border before:z-0 scrollbar-thin">
-              {quotation.negotiations.map((stg, idx) => {
-                const stageNum = stg.stageNo ?? stg.stageId ?? (idx + 1);
-                const handledBy = stg.handledByName || stg.handledBy || 'Sales Exec';
-                const clientContact = stg.contactName || stg.clientContact || 'Client Contact';
-                const ourOffer = stg.ourOfferAmount ?? stg.ourOffer;
-                const clientCounter = stg.clientCounterAmount ?? stg.clientCounter;
-                const dateDisplay = (stg.negotiationOn || stg.createdOn || stg.dateTime || '').replace('T', ' ');
+            <div className="p-4">
+              <div className="max-h-[500px] overflow-y-auto pr-2 space-y-3 relative before:absolute before:inset-0 before:left-5 before:w-0.5 before:bg-border before:z-0 scrollbar-thin">
+                {displayNegotiations.map((stg, idx) => {
+                  const stageNum = stg.stageNo ?? stg.stageId ?? (idx + 1);
+                  const handledBy = stg.handledByName || stg.handledBy || 'Sales Exec';
+                  const clientContact = stg.contactName || stg.clientContact || 'Client Contact';
+                  const ourOffer = stg.ourOfferAmount ?? stg.ourOffer;
+                  const clientCounter = stg.clientCounterAmount ?? stg.clientCounter;
+                  const dateDisplay = (stg.negotiationOn || stg.createdOn || stg.dateTime || '').replace('T', ' ');
 
-                return (
-                  <div
-                    key={stg.id || stg.stageId || stageNum}
-                    className="relative z-10 pl-10 group"
-                  >
-                    <div className="absolute left-3.5 top-5 w-3.5 h-3.5 rounded-full bg-primary border-2 border-card" />
-                    <div className="bg-card dark:bg-card-dark p-4 rounded-xl border border-border shadow-2xs space-y-2">
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-xs text-heading">
-                            Stage {stageNum} · {stg.mode || 'Call'}
-                          </span>
-                          <Badge variant="neutral" size="sm">
-                            Rev {stg.revisionNo ?? 0}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-2xs text-text-muted">
-                            {dateDisplay}
-                          </span>
-                          {!quotation.poReceived && quotation.status !== 'Confirmed' && quotation.status !== 'PO Received' && (
-                            <div className="flex items-center gap-1 ml-2">
-                              <button
-                                type="button"
-                                title="Edit Stage"
-                                onClick={() => {
-                                  setEditingStage(stg);
-                                  setIsEditNegModalOpen(true);
-                                }}
-                                className="p-1 text-text-muted hover:text-primary hover:bg-surface rounded transition-colors cursor-pointer"
-                              >
-                                <IconEdit size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                title="Delete Stage"
-                                onClick={() => {
-                                  setDeletingStage(stg);
-                                  setIsDeleteNegModalOpen(true);
-                                }}
-                                className="p-1 text-text-muted hover:text-danger hover:bg-danger/10 rounded transition-colors cursor-pointer"
-                              >
-                                <IconDelete size={13} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-2xs text-text-muted">
-                        {handledBy} with <strong>{clientContact}</strong>
-                      </div>
-
-                      <p className="text-xs text-heading mt-1">{stg.discussion || stg.notes || ''}</p>
-
-                      {(ourOffer !== null && ourOffer !== undefined || clientCounter !== null && clientCounter !== undefined) && (
-                        <div className="pt-2 border-t border-border flex items-center gap-4 text-xs">
-                          {ourOffer !== null && ourOffer !== undefined && (
-                            <span>
-                              Our Offer:{' '}
-                              <strong className="font-mono text-heading">
-                                {formatCurrency(ourOffer, quotation.currency)}
-                              </strong>
+                  return (
+                    <div
+                      key={stg.id || stg.stageId || stageNum}
+                      className="relative z-10 pl-10 group"
+                    >
+                      <div className="absolute left-3.5 top-5 w-3.5 h-3.5 rounded-full bg-primary border-2 border-card" />
+                      <div className="bg-surface/40 dark:bg-card-dark p-4 rounded-xl border border-border shadow-2xs space-y-2">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-xs text-heading">
+                              Stage {stageNum} · {stg.mode || 'Call'}
                             </span>
-                          )}
-                          {clientCounter !== null && clientCounter !== undefined && (
-                            <span>
-                              Client Counter:{' '}
-                              <strong className="font-mono text-primary font-bold">
-                                {formatCurrency(clientCounter, quotation.currency)}
-                              </strong>
+                            <Badge variant="neutral" size="sm">
+                              Rev {stg.revisionNo ?? 0}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-2xs text-text-muted">
+                              {dateDisplay}
                             </span>
-                          )}
+                            {!quotation.poReceived && quotation.status !== 'Confirmed' && quotation.status !== 'PO Received' && (
+                              <div className="flex items-center gap-1 ml-2">
+                                <button
+                                  type="button"
+                                  title="Edit Stage"
+                                  onClick={() => {
+                                    setEditingStage(stg);
+                                    setIsEditNegModalOpen(true);
+                                  }}
+                                  className="p-1 text-text-muted hover:text-primary hover:bg-surface rounded transition-colors cursor-pointer"
+                                >
+                                  <IconEdit size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Delete Stage"
+                                  onClick={() => {
+                                    setDeletingStage(stg);
+                                    setIsDeleteNegModalOpen(true);
+                                  }}
+                                  className="p-1 text-text-muted hover:text-danger hover:bg-danger/10 rounded transition-colors cursor-pointer"
+                                >
+                                  <IconDelete size={13} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      )}
+
+                        <div className="text-2xs text-text-muted">
+                          {handledBy} with <strong>{clientContact}</strong>
+                        </div>
+
+                        <p className="text-xs text-heading mt-1">{stg.discussion || stg.notes || ''}</p>
+
+                        {(ourOffer !== null && ourOffer !== undefined || clientCounter !== null && clientCounter !== undefined) && (
+                          <div className="pt-2 border-t border-border flex items-center gap-4 text-xs">
+                            {ourOffer !== null && ourOffer !== undefined && (
+                              <span>
+                                Our Offer:{' '}
+                                <strong className="font-mono text-heading">
+                                  {formatCurrency(ourOffer, quotation.currency)}
+                                </strong>
+                              </span>
+                            )}
+                            {clientCounter !== null && clientCounter !== undefined && (
+                              <span>
+                                Client Counter:{' '}
+                                <strong className="font-mono text-primary font-bold">
+                                  {formatCurrency(clientCounter, quotation.currency)}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* ── TAB 4: DOCUMENTS ── */}
       {activeTab === 'documents' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-text-muted">
-              Signed quotations, client Purchase Orders, and technical specifications.
-            </p>
+        <Card
+          title="Documents"
+          subtitle="Signed quotations, client Purchase Orders, and technical specifications."
+          actions={
             <Button
               variant="primary"
               size="sm"
@@ -2055,49 +2101,55 @@ export default function QuotationViewPage() {
             >
               Upload Document
             </Button>
-          </div>
-
-          <Card padding="none">
-            <DataTable
-              table={documentsTable}
-              columns={documentColumns}
-              showPagination={(quotation?.documents?.length || 0) > 10}
-              entityName="documents"
-              emptyTitle="No documents uploaded yet"
-              emptyDescription="Signed quotations, client Purchase Orders, and technical specifications will appear here."
-            />
-          </Card>
-        </div>
+          }
+          padding="none"
+        >
+          <DataTable
+            table={documentsTable}
+            columns={documentColumns}
+            showPagination={displayDocuments.length > 10}
+            entityName="documents"
+            emptyTitle="No documents uploaded yet"
+            emptyDescription="Signed quotations, client Purchase Orders, and technical specifications will appear here."
+          />
+        </Card>
       )}
 
       {/* ── TAB 5: MAIL LOG ── */}
       {activeTab === 'mail' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-text-muted">
-              Record of quotation emails sent directly to the client.
-            </p>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setIsMailModalOpen(true)}
-              icon={<IconSend size={14} />}
-            >
-              Send Mail
-            </Button>
-          </div>
-
-          <Card padding="none">
-            <DataTable
-              table={mailLogsTable}
-              columns={mailLogColumns}
-              showPagination={(quotation?.mailLogs?.length || 0) > 10}
-              entityName="email logs"
-              emptyTitle="No email history recorded"
-              emptyDescription="Record of quotation emails sent directly to the client will appear here."
-            />
-          </Card>
-        </div>
+        <Card
+          title="Email Dispatch Log"
+          subtitle="Record of quotation emails sent directly to the client."
+          actions={
+            !(
+              quotation.approvalStatus !== 2 &&
+              !quotation.pendingApprovalRequestId &&
+              quotation.approvalStatus !== 3 &&
+              quotation.approvalStatus !== 6 &&
+              quotation.approvalStatus !== 4 &&
+              quotation.canSubmitForApproval
+            ) ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setIsMailModalOpen(true)}
+                icon={<IconSend size={14} />}
+              >
+                Send Mail
+              </Button>
+            ) : null
+          }
+          padding="none"
+        >
+          <DataTable
+            table={mailLogsTable}
+            columns={mailLogColumns}
+            showPagination={displayMailLogs.length > 10}
+            entityName="email logs"
+            emptyTitle="No email history recorded"
+            emptyDescription="Record of quotation emails sent directly to the client will appear here."
+          />
+        </Card>
       )}
 
       {/* MODALS */}
@@ -2197,7 +2249,15 @@ export default function QuotationViewPage() {
       <SendQuotationMailModal
         isOpen={isMailModalOpen}
         onClose={() => setIsMailModalOpen(false)}
+        onSuccess={handleRefreshDetail}
         quotation={enhancedQuotation || quotation}
+      />
+
+      <MailLogViewModal
+        isOpen={Boolean(viewingMailLog)}
+        onClose={() => setViewingMailLog(null)}
+        log={viewingMailLog}
+        showRevision
       />
 
       <LetterHeaderModal

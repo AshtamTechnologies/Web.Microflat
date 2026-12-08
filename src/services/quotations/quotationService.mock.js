@@ -251,6 +251,10 @@ export async function listRevisionNegotiations() {
   return [];
 }
 
+export async function listRevisionDocuments() {
+  return [];
+}
+
 export async function sendQuotationEmail(revisionId, mailData = {}) {
   return {
     isSuccess: true,

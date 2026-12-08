@@ -133,6 +133,7 @@ export function quotationDocumentFromApi(dto = {}) {
     id: dto.id,
     fileName: dto.fileName || 'Quotation_Doc.pdf',
     documentTypeId: dto.documentTypeId,
+    documentTypeCode: dto.documentTypeCode || dto.typeCode || '',
     documentTypeName: dto.documentTypeName || dto.typeName || 'Signed Quotation',
     documentType: dto.documentTypeName || dto.typeName || 'Signed Quotation',
     revisionNo: dto.revisionNo ?? 0,
@@ -140,6 +141,7 @@ export function quotationDocumentFromApi(dto = {}) {
     fileSize: dto.fileSize || (dto.fileSizeBytes ? `${Math.round(dto.fileSizeBytes / 1024)} KB` : '250 KB'),
     downloadUrl: dto.downloadUrl || `/api/quotation-documents/${dto.id}/download`,
     uploadedAt: rawDate ? String(rawDate).slice(0, 10) : '',
+    uploadedAtRaw: rawDate ? String(rawDate) : '',
     remarks: dto.remarks || '',
   };
 }
@@ -441,24 +443,34 @@ export function quotationDetailFromApi(dto = {}) {
     negotiations,
     documents,
     revisions,
-    mailLogs: Array.isArray(dto.emailLogs)
-      ? dto.emailLogs.map((log) => {
+    mailLogs: (Array.isArray(dto.emailLogs)
+      ? dto.emailLogs
+      : Array.isArray(latestRev.emailLogs)
+        ? latestRev.emailLogs
+        : []
+    ).map((log) => {
         const isSuccess = log.isSuccess !== undefined ? Boolean(log.isSuccess) : (log.result === 'Success');
         const sentAt = log.sentOn ? String(log.sentOn).replace('T', ' ').slice(0, 16) : (log.sentAt || '');
         return {
           id: Number.isInteger(log.id) ? log.id : null,
           sentAt,
           sentOn: log.sentOn || sentAt,
+          sentByUserId: log.sentByUserId ?? null,
+          sentByName: log.sentByName || '',
+          fromAddress: log.fromAddress || '',
           to: log.toAddress || log.to || '',
+          toAddress: log.toAddress || log.to || '',
           cc: log.ccAddress || log.cc || '',
+          ccAddress: log.ccAddress || log.cc || '',
           subject: log.subject || '',
+          body: log.body || '',
           revisionNo: log.revisionNo ?? log.quotationRevisionNo ?? 0,
           result: log.result || (isSuccess ? 'Success' : 'Failed'),
           isSuccess,
           error: log.errorMessage || log.error || '',
+          errorMessage: log.errorMessage || log.error || '',
         };
-      })
-      : [],
+      }),
     // Task 61 PO Fields
     poReceived,
     poDetails,
@@ -469,6 +481,50 @@ export function quotationDetailFromApi(dto = {}) {
     createdOn: dto.createdOn || '',
     lastUpdatedAt: dto.lastUpdatedOn || dto.lastUpdatedAt || '',
   };
+}
+
+/**
+ * Normalizes a single revision from GET /api/quotation-revisions/{id}.
+ * The response is flat (no latestRevision wrapper) and scoped to that revision:
+ * lineItems, negotiations, documents and emailLogs all belong to it.
+ */
+export function quotationRevisionDetailFromApi(dto = {}) {
+  if (!dto) return null;
+  const base = quotationDetailFromApi(dto);
+  const joinNames = (names, fallback) =>
+    Array.isArray(names) && names.length > 0 ? names.join(', ') : (fallback || '');
+  const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+  const revisionNo = dto.revisionNo ?? 0;
+  const out = {
+    ...base,
+    id: dto.id,
+    revisionId: dto.id,
+    quotationId: dto.quotationId ?? base.quotationId,
+    revisionNo,
+    currentRevision: revisionNo,
+    revisionDate: dto.revisionDate ? String(dto.revisionDate).slice(0, 10) : '',
+    revisionReason: dto.revisionReason || '',
+    isLatest: Boolean(dto.isLatest),
+    isEditable: dto.isEditable ?? false,
+    canRevise: false,
+    currency: dto.currencyCode || base.currency,
+    paymentTerms: joinNames(dto.paymentTermNames, dto.paymentTerms),
+    deliveryTerms: dto.deliveryTerms || joinNames(dto.deliveryTermNames),
+    validUntil: dto.validUntil ? String(dto.validUntil).slice(0, 10) : '',
+    termsAndConditions: dto.termsAndConditions || '',
+    subtotal: Number(dto.subTotal) || 0,
+    taxAmount: Number(dto.taxAmount) || 0,
+    totalTax: Number(dto.taxAmount) || 0,
+    grandTotal: Number(dto.grandTotal ?? dto.totalAmount) || 0,
+    otherCharges: Number(dto.otherCharges) || 0,
+    otherChargesDescription: dto.otherChargesDescription || '',
+    packingCharges: num(dto.packingCharges),
+    freightCharges: num(dto.freightCharges),
+    freightText: dto.freightText || '',
+  };
+  // quotationStatus is quotation-level, not per revision: keep the revision's own status from the list.
+  delete out.status;
+  return out;
 }
 
 /**
