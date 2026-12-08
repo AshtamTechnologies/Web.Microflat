@@ -77,7 +77,10 @@ export default function CreateProformaInvoiceModal({
         <DatePicker
           label="Proforma Invoice Date"
           value={proformaInvoiceDate}
-          onChange={(val) => setProformaInvoiceDate(val)}
+          min={orderDate || undefined}
+          onChange={(val) =>
+            setProformaInvoiceDate(typeof val === 'string' ? val : (val?.target?.value ?? ''))
+          }
           hint="Leave empty for today. Cannot be before the OC date."
         />
 
@@ -94,9 +97,9 @@ export default function CreateProformaInvoiceModal({
         />
 
         <Input
-          label="Document Title (Optional)"
+          label="Invoice Heading / Title (Optional)"
           maxLength={200}
-          placeholder="Leave empty for default title"
+          placeholder="Leave empty for default PDF heading"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
