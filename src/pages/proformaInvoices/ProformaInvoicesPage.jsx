@@ -65,6 +65,10 @@ export default function ProformaInvoicesPage() {
   const pageSize = 20;
 
   const fetchList = useCallback(async () => {
+    if (fromDate && toDate && fromDate > toDate) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const data = await proformaInvoiceService.listProformaInvoices({
@@ -314,8 +318,14 @@ export default function ProformaInvoicesPage() {
           <DatePicker
             placeholder="From date"
             value={fromDate}
+            max={toDate || undefined}
             onChange={(val) => {
-              setFromDate(val);
+              const next = typeof val === 'string' ? val : (val?.target?.value ?? '');
+              if (next && toDate && next > toDate) {
+                toast.error('From Date cannot be later than To Date.');
+                return;
+              }
+              setFromDate(next);
               setPageNumber(1);
             }}
           />
@@ -324,8 +334,14 @@ export default function ProformaInvoicesPage() {
           <DatePicker
             placeholder="To date"
             value={toDate}
+            min={fromDate || undefined}
             onChange={(val) => {
-              setToDate(val);
+              const next = typeof val === 'string' ? val : (val?.target?.value ?? '');
+              if (next && fromDate && next < fromDate) {
+                toast.error('To Date cannot be earlier than From Date.');
+                return;
+              }
+              setToDate(next);
               setPageNumber(1);
             }}
           />
