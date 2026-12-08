@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Modal, Button, CancelButton, Input, Select, Textarea, Badge } from '../../../components/ui';
+import { Modal, Button, CancelButton, Input, SearchableSelect, Textarea, Badge } from '../../../components/ui';
 import { useSalesOrdersContext } from '../../../context/SalesOrdersContext';
 import { useAuthContext } from '../../../context/AuthContext';
 import { useEmailTemplates } from '../../../context/EmailTemplatesContext';
@@ -172,8 +172,10 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
       <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input label="From" disabled value={fromEmail} />
-          <Select
+          <SearchableSelect
             label="Email Template"
+            placeholder="Default Message"
+            searchPlaceholder="Search templates…"
             id="order-email-template"
             value={selectedTemplateId}
             onChange={handleTemplateChange}

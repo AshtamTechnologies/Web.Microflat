@@ -181,6 +181,78 @@ export default function QuotationViewPage() {
       : 0;
   });
 
+  // Historical revisions cache and loading state (F7: Fetch full lines from /api/quotation-revisions/{id})
+  const [historicalRevisions, setHistoricalRevisions] = useState({});
+  const [isLoadingHistoricalRev, setIsLoadingHistoricalRev] = useState(false);
+
+  useEffect(() => {
+    if (quotation?.currentRevision !== undefined) {
+      setSelectedRevNo(quotation.currentRevision);
+    } else if (quotation?.revisions?.length) {
+      const maxNo = Math.max(...quotation.revisions.map((r) => Number(r.revisionNo ?? 0)));
+      setSelectedRevNo(maxNo);
+    }
+  }, [quotation?.currentRevision, quotation?.revisions]);
+
+  const isViewingLatestRev = selectedRevNo === latestRevisionNo;
+
+  const selectedRevSummary = useMemo(() => {
+    if (!quotation?.revisions || quotation.revisions.length === 0) return null;
+    return quotation.revisions.find((r) => (r.revisionNo ?? 0) === selectedRevNo) || null;
+  }, [quotation?.revisions, selectedRevNo]);
+
+  useEffect(() => {
+    if (isViewingLatestRev) return;
+    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
+    if (!revId) return;
+
+    if (historicalRevisions[revId]) return;
+
+    let isMounted = true;
+    setIsLoadingHistoricalRev(true);
+    quotationService
+      .getRevisionById(revId)
+      .then((detail) => {
+        if (isMounted && detail) {
+          setHistoricalRevisions((prev) => ({
+            ...prev,
+            [revId]: detail,
+          }));
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load historical revision:', err);
+        toast.error(`Could not load Revision ${selectedRevNo} details`);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingHistoricalRev(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isViewingLatestRev, selectedRevSummary, selectedRevNo, historicalRevisions]);
+
+  const activeHistoricalDetail = useMemo(() => {
+    if (isViewingLatestRev) return null;
+    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
+    return revId ? historicalRevisions[revId] : null;
+  }, [isViewingLatestRev, selectedRevSummary, historicalRevisions]);
+
+  // Per-revision tab data: latest revision uses quotation-level data, older ones use the fetched revision.
+  const displayNegotiations = useMemo(
+    () => (isViewingLatestRev ? quotation?.negotiations : activeHistoricalDetail?.negotiations) || [],
+    [isViewingLatestRev, quotation?.negotiations, activeHistoricalDetail?.negotiations]
+  );
+  const displayDocuments = useMemo(
+    () => (isViewingLatestRev ? quotation?.documents : activeHistoricalDetail?.documents) || [],
+    [isViewingLatestRev, quotation?.documents, activeHistoricalDetail?.documents]
+  );
+  const displayMailLogs = useMemo(
+    () => (isViewingLatestRev ? quotation?.mailLogs : activeHistoricalDetail?.mailLogs) || [],
+    [isViewingLatestRev, quotation?.mailLogs, activeHistoricalDetail?.mailLogs]
+  );
+
   const [downloadingDocId, setDownloadingDocId] = useState(null);
 
   const handleDownloadDocument = async (doc) => {
@@ -199,14 +271,14 @@ export default function QuotationViewPage() {
 
   // Sort documents newest-first (by uploadedAt / uploadedOn, then id descending)
   const documentsData = useMemo(() => {
-    const docs = quotation?.documents || [];
+    const docs = displayDocuments;
     return [...docs].sort((a, b) => {
       const tA = new Date(a.uploadedAt || a.uploadedOn || 0).getTime();
       const tB = new Date(b.uploadedAt || b.uploadedOn || 0).getTime();
       if (tB !== tA) return tB - tA;
       return (Number(b.id) || 0) - (Number(a.id) || 0);
     });
-  }, [quotation?.documents]);
+  }, [displayDocuments]);
 
   const isGeneratedQuotationPdf = (doc) =>
     String(doc?.documentTypeCode || '').toUpperCase() === 'QUOTATION_PDF' ||
@@ -560,7 +632,7 @@ export default function QuotationViewPage() {
     ];
   }, []);
 
-  const mailLogsData = useMemo(() => quotation?.mailLogs || [], [quotation?.mailLogs]);
+  const mailLogsData = displayMailLogs;
 
   const mailLogsTable = useReactTable({
     data: mailLogsData,
@@ -736,64 +808,6 @@ export default function QuotationViewPage() {
   // Active Tab: 'overview' | 'revisions' | 'negotiation' | 'documents' | 'mail'
   const [activeTab, setActiveTab] = useState('overview');
   const [expandedDescIds, setExpandedDescIds] = useState(() => new Set());
-
-  // Historical revisions cache and loading state (F7: Fetch full lines from /api/quotation-revisions/{id})
-  const [historicalRevisions, setHistoricalRevisions] = useState({});
-  const [isLoadingHistoricalRev, setIsLoadingHistoricalRev] = useState(false);
-
-  useEffect(() => {
-    if (quotation?.currentRevision !== undefined) {
-      setSelectedRevNo(quotation.currentRevision);
-    } else if (quotation?.revisions?.length) {
-      const maxNo = Math.max(...quotation.revisions.map((r) => Number(r.revisionNo ?? 0)));
-      setSelectedRevNo(maxNo);
-    }
-  }, [quotation?.currentRevision, quotation?.revisions]);
-
-  const isViewingLatestRev = selectedRevNo === latestRevisionNo;
-
-  const selectedRevSummary = useMemo(() => {
-    if (!quotation?.revisions || quotation.revisions.length === 0) return null;
-    return quotation.revisions.find((r) => (r.revisionNo ?? 0) === selectedRevNo) || null;
-  }, [quotation?.revisions, selectedRevNo]);
-
-  useEffect(() => {
-    if (isViewingLatestRev) return;
-    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
-    if (!revId) return;
-
-    if (historicalRevisions[revId]) return;
-
-    let isMounted = true;
-    setIsLoadingHistoricalRev(true);
-    quotationService
-      .getRevisionById(revId)
-      .then((detail) => {
-        if (isMounted && detail) {
-          setHistoricalRevisions((prev) => ({
-            ...prev,
-            [revId]: detail,
-          }));
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to load historical revision:', err);
-        toast.error(`Could not load Revision ${selectedRevNo} details`);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoadingHistoricalRev(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isViewingLatestRev, selectedRevSummary, selectedRevNo, historicalRevisions]);
-
-  const activeHistoricalDetail = useMemo(() => {
-    if (isViewingLatestRev) return null;
-    const revId = selectedRevSummary?.id || selectedRevSummary?.revisionId;
-    return revId ? historicalRevisions[revId] : null;
-  }, [isViewingLatestRev, selectedRevSummary, historicalRevisions]);
 
   const activeRevision = useMemo(() => {
     if (!quotation || !quotation.revisions || quotation.revisions.length === 0) return null;
@@ -1044,9 +1058,9 @@ export default function QuotationViewPage() {
   const tabs = [
     { id: 'overview', label: 'Overview' },
     { id: 'revisions', label: `Revisions (${quotation.revisions?.length || 1})` },
-    { id: 'negotiation', label: `Negotiation (${quotation.negotiations?.length || 0})` },
-    { id: 'documents', label: `Documents (${quotation.documents?.length || 0})` },
-    { id: 'mail', label: `Mail Log (${quotation.mailLogs?.length || 0})` },
+    { id: 'negotiation', label: `Negotiation (${displayNegotiations.length})` },
+    { id: 'documents', label: `Documents (${displayDocuments.length})` },
+    { id: 'mail', label: `Mail Log (${displayMailLogs.length})` },
   ];
 
   return (
@@ -1963,7 +1977,7 @@ export default function QuotationViewPage() {
           }
           padding="none"
         >
-          {(quotation.negotiations || []).length === 0 ? (
+          {displayNegotiations.length === 0 ? (
             <div className="p-12 text-center">
               <p className="text-xs text-text-muted">No negotiation stages recorded yet.</p>
               {!quotation.poReceived && quotation.status !== 'Confirmed' && quotation.status !== 'PO Received' && (
@@ -1980,7 +1994,7 @@ export default function QuotationViewPage() {
           ) : (
             <div className="p-4">
               <div className="max-h-[500px] overflow-y-auto pr-2 space-y-3 relative before:absolute before:inset-0 before:left-5 before:w-0.5 before:bg-border before:z-0 scrollbar-thin">
-                {quotation.negotiations.map((stg, idx) => {
+                {displayNegotiations.map((stg, idx) => {
                   const stageNum = stg.stageNo ?? stg.stageId ?? (idx + 1);
                   const handledBy = stg.handledByName || stg.handledBy || 'Sales Exec';
                   const clientContact = stg.contactName || stg.clientContact || 'Client Contact';
@@ -2093,7 +2107,7 @@ export default function QuotationViewPage() {
           <DataTable
             table={documentsTable}
             columns={documentColumns}
-            showPagination={(quotation?.documents?.length || 0) > 10}
+            showPagination={displayDocuments.length > 10}
             entityName="documents"
             emptyTitle="No documents uploaded yet"
             emptyDescription="Signed quotations, client Purchase Orders, and technical specifications will appear here."
@@ -2130,7 +2144,7 @@ export default function QuotationViewPage() {
           <DataTable
             table={mailLogsTable}
             columns={mailLogColumns}
-            showPagination={(quotation?.mailLogs?.length || 0) > 10}
+            showPagination={displayMailLogs.length > 10}
             entityName="email logs"
             emptyTitle="No email history recorded"
             emptyDescription="Record of quotation emails sent directly to the client will appear here."
@@ -2235,6 +2249,7 @@ export default function QuotationViewPage() {
       <SendQuotationMailModal
         isOpen={isMailModalOpen}
         onClose={() => setIsMailModalOpen(false)}
+        onSuccess={handleRefreshDetail}
         quotation={enhancedQuotation || quotation}
       />
 
