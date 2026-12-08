@@ -56,6 +56,7 @@ export function CountryStateProvider({ children }) {
     location?.pathname?.startsWith('/inquiries') ||
     location?.pathname?.startsWith('/quotations') ||
     location?.pathname?.startsWith('/sales-orders') ||
+    location?.pathname?.startsWith('/proforma-invoices') ||
     location?.pathname?.startsWith('/deals')
   );
   const shouldFetch = isRelevantRoute || hasRequested;
@@ -115,7 +116,9 @@ export function CountryStateProvider({ children }) {
             c.countryName?.toLowerCase() === str.toLowerCase() ||
             (str.toUpperCase() === 'IN' && c.countryName?.toLowerCase() === 'india')
         );
-        numericId = found ? found.id : (str.toUpperCase() === 'IN' ? 2 : countryId);
+        numericId = found
+          ? found.id
+          : (str.toLowerCase() === 'india' || str.toUpperCase() === 'IN' ? 1 : countryId);
       }
       const key = String(numericId);
 

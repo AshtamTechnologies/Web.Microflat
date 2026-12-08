@@ -324,7 +324,12 @@ export default function ExportRegistrationsPage() {
               label="Effective From"
               required
               value={formData.effectiveFrom}
-              onChange={(val) => setFormData((prev) => ({ ...prev, effectiveFrom: val }))}
+              onChange={(val) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  effectiveFrom: typeof val === 'string' ? val : (val?.target?.value ?? ''),
+                }))
+              }
             />
             <Input
               label="IEC Code"
@@ -348,7 +353,12 @@ export default function ExportRegistrationsPage() {
             <DatePicker
               label="LUT Date"
               value={formData.lutDate}
-              onChange={(val) => setFormData((prev) => ({ ...prev, lutDate: val }))}
+              onChange={(val) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  lutDate: typeof val === 'string' ? val : (val?.target?.value ?? ''),
+                }))
+              }
             />
           </div>
 

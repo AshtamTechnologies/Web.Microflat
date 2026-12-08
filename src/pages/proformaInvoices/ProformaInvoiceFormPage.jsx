@@ -31,6 +31,7 @@ import { useCountryState, DEFAULT_INDIAN_STATES } from '../../context/CountrySta
 import { formatCurrency } from '../../mocks/quotations';
 import { formatDate } from '../../utils/dateUtils';
 import { triggerPdfDownload } from '../../utils/fileHelpers';
+import { stripHtmlToPlainText } from '../../utils/htmlUtils';
 import RecordReceiptModal from './components/RecordReceiptModal';
 
 const STATUS_BADGE_MAP = {
@@ -187,6 +188,16 @@ export default function ProformaInvoiceFormPage() {
       })),
     ];
   }, [lookups?.bankAccounts]);
+
+  const dispatchModeOptions = useMemo(
+    () => (lookups?.dispatchModes || []).map((m) => ({ value: m, label: m })),
+    [lookups?.dispatchModes]
+  );
+
+  const priceBasisOptions = useMemo(
+    () => (lookups?.priceBases || []).map((b) => ({ value: b, label: b })),
+    [lookups?.priceBases]
+  );
 
   const isEditable = Boolean(pi?.isEditable);
   const isExport = pi?.invoiceType === 'Export';
@@ -590,7 +601,12 @@ export default function ProformaInvoiceFormPage() {
             required
             disabled={!isEditable}
             value={form.proformaInvoiceDate}
-            onChange={(val) => updateField('proformaInvoiceDate', val)}
+            onChange={(val) =>
+              updateField(
+                'proformaInvoiceDate',
+                typeof val === 'string' ? val : (val?.target?.value ?? '')
+              )
+            }
           />
           <Input
             label="Claim % (Optional)"
@@ -604,7 +620,7 @@ export default function ProformaInvoiceFormPage() {
             onChange={(e) => updateField('claimPercent', e.target.value)}
           />
           <Input
-            label="Title"
+            label="Invoice Heading / Title"
             required
             maxLength={200}
             disabled={!isEditable}
@@ -703,23 +719,23 @@ export default function ProformaInvoiceFormPage() {
             label="Client PO Date"
             disabled={!isEditable}
             value={form.clientPoDate}
-            onChange={(val) => updateField('clientPoDate', val)}
+            onChange={(val) =>
+              updateField(
+                'clientPoDate',
+                typeof val === 'string' ? val : (val?.target?.value ?? '')
+              )
+            }
           />
-          <div>
-            <Input
-              label="Dispatch Mode"
-              list="pi-dispatch-modes"
-              disabled={!isEditable}
-              placeholder="Select or type..."
-              value={form.dispatchMode}
-              onChange={(e) => updateField('dispatchMode', e.target.value)}
-            />
-            <datalist id="pi-dispatch-modes">
-              {(lookups?.dispatchModes || []).map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </div>
+          <SearchableSelect
+            label="Dispatch Mode"
+            options={dispatchModeOptions}
+            allowCustom={true}
+            disabled={!isEditable}
+            placeholder="Select or type dispatch mode..."
+            searchPlaceholder="Search or type custom mode..."
+            value={form.dispatchMode}
+            onChange={(e) => updateField('dispatchMode', e.target.value)}
+          />
           <SearchableSelect
             label="Bank for Payment"
             options={bankOptions}
@@ -732,15 +748,13 @@ export default function ProformaInvoiceFormPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <Input
             label="Delivery Terms"
-            disabled={!isEditable}
-            value={form.deliveryTerms}
-            onChange={(e) => updateField('deliveryTerms', e.target.value)}
+            disabled
+            value={stripHtmlToPlainText(form.deliveryTerms)}
           />
           <Input
             label="Payment Terms"
-            disabled={!isEditable}
-            value={form.paymentTerms}
-            onChange={(e) => updateField('paymentTerms', e.target.value)}
+            disabled
+            value={stripHtmlToPlainText(form.paymentTerms)}
           />
         </div>
 
@@ -778,21 +792,16 @@ export default function ProformaInvoiceFormPage() {
               value={form.countryOfSupply}
               onChange={(e) => updateField('countryOfSupply', e.target.value)}
             />
-            <div>
-              <Input
-                label="Price Basis"
-                list="pi-price-bases"
-                disabled={!isEditable}
-                placeholder="Select or type..."
-                value={form.priceBasis}
-                onChange={(e) => updateField('priceBasis', e.target.value)}
-              />
-              <datalist id="pi-price-bases">
-                {(lookups?.priceBases || []).map((b) => (
-                  <option key={b} value={b} />
-                ))}
-              </datalist>
-            </div>
+            <SearchableSelect
+              label="Price Basis"
+              options={priceBasisOptions}
+              allowCustom={true}
+              disabled={!isEditable}
+              placeholder="Select or type price basis..."
+              searchPlaceholder="Search or type custom price basis..."
+              value={form.priceBasis}
+              onChange={(e) => updateField('priceBasis', e.target.value)}
+            />
             <Input
               label="Port of Loading"
               disabled={!isEditable}

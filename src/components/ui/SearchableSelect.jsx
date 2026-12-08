@@ -29,6 +29,7 @@ export default function SearchableSelect({
   error = null,
   hint = null,
   disabled = false,
+  allowCustom = false,
   size = 'md',
   className = '',
 }) {
@@ -182,9 +183,27 @@ export default function SearchableSelect({
       e.preventDefault();
       if (highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
         handleSelect(filteredOptions[highlightedIndex].value);
+      } else if (allowCustom && searchQuery.trim()) {
+        handleSelect(searchQuery.trim());
       }
     }
   }
+
+  const trimmedQuery = searchQuery.trim();
+  const hasExactMatch =
+    trimmedQuery &&
+    options.some(
+      (opt) =>
+        String(opt.value || '').toLowerCase() === trimmedQuery.toLowerCase() ||
+        String(opt.label || '').toLowerCase() === trimmedQuery.toLowerCase()
+    );
+  const showCustomOption = Boolean(allowCustom && trimmedQuery && !hasExactMatch);
+  const hasValue = value !== undefined && value !== null && String(value) !== '';
+  const displayLabel = selectedOption
+    ? selectedOption.label
+    : allowCustom && hasValue
+      ? String(value)
+      : null;
 
   return (
     <div className="flex flex-col gap-1.5 relative">
@@ -231,12 +250,12 @@ export default function SearchableSelect({
       >
         <span
           className={
-            selectedOption
+            displayLabel
               ? 'text-heading font-medium truncate'
               : 'text-text-muted/50 font-normal truncate'
           }
         >
-          {selectedOption ? selectedOption.label : placeholder}
+          {displayLabel || placeholder}
         </span>
 
         <span className="flex items-center gap-1.5 text-text-muted shrink-0 ml-2">
@@ -306,7 +325,17 @@ export default function SearchableSelect({
               tabIndex={-1}
               className="max-h-52 overflow-y-auto p-1 space-y-0.5"
             >
-              {filteredOptions.length === 0 ? (
+              {showCustomOption && (
+                <li
+                  role="option"
+                  aria-selected={false}
+                  onClick={() => handleSelect(trimmedQuery)}
+                  className="px-3 py-2 rounded-lg text-sm flex items-center justify-between cursor-pointer transition-colors bg-primary/8 text-primary font-medium hover:bg-primary/15 mb-1"
+                >
+                  <span className="truncate">Use &quot;{trimmedQuery}&quot;</span>
+                </li>
+              )}
+              {filteredOptions.length === 0 && !showCustomOption ? (
                 <li className="px-3 py-4 text-center text-xs text-text-muted">
                   {emptyText}
                 </li>

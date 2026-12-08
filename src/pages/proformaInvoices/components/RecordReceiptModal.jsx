@@ -103,7 +103,9 @@ export default function RecordReceiptModal({ isOpen, onClose, pi, onSuccess }) {
           label="Received Date"
           required
           value={receivedDate}
-          onChange={(val) => setReceivedDate(val)}
+          onChange={(val) =>
+            setReceivedDate(typeof val === 'string' ? val : (val?.target?.value ?? ''))
+          }
         />
 
         <Textarea
