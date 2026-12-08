@@ -388,19 +388,33 @@ export function QuotationsProvider({ children }) {
     toast.success('Document uploaded');
   }, [quotations, fetchQuotationDetail]);
 
-  /**
-   * Send Mail Log
-   */
-  const sendMailLog = useCallback(async (quotationId, mailData) => {
-    let qObj = quotations.find((q) => String(q.id) === String(quotationId) || String(q.quotationNo) === String(quotationId));
+  const resolveRevisionId = useCallback(async (quotationId, revisionNo) => {
+    const qObj = quotations.find((q) => String(q.id) === String(quotationId) || String(q.quotationNo) === String(quotationId));
     let revisionId = qObj?.latestRevisionId || (qObj?.revisions?.length ? qObj.revisions[qObj.revisions.length - 1]?.id : null);
     if (!Number.isInteger(revisionId)) {
       const detail = await fetchQuotationDetail(quotationId);
       revisionId = detail?.latestRevisionId
-        || detail?.revisions?.find((r) => String(r.revisionNo) === String(mailData.revisionNo))?.id
+        || detail?.revisions?.find((r) => String(r.revisionNo) === String(revisionNo))?.id
         || null;
     }
-    if (!Number.isInteger(revisionId)) {
+    return Number.isInteger(revisionId) ? revisionId : null;
+  }, [quotations, fetchQuotationDetail]);
+
+  /**
+   * List documents of the quotation's current revision (for the Send Mail attachment picker)
+   */
+  const fetchRevisionDocuments = useCallback(async (quotationId, revisionNo) => {
+    const revisionId = await resolveRevisionId(quotationId, revisionNo);
+    if (!revisionId) return [];
+    return quotationService.listRevisionDocuments(revisionId);
+  }, [resolveRevisionId]);
+
+  /**
+   * Send Mail Log
+   */
+  const sendMailLog = useCallback(async (quotationId, mailData) => {
+    const revisionId = await resolveRevisionId(quotationId, mailData.revisionNo);
+    if (!revisionId) {
       throw new Error('Cannot send email: the API did not return a valid revision ID.');
     }
     const result = await quotationService.sendQuotationEmail(revisionId, mailData);
@@ -410,7 +424,7 @@ export function QuotationsProvider({ children }) {
     await fetchQuotationDetail(quotationId);
     toast.success(`Quotation email sent`);
     return result;
-  }, [quotations, fetchQuotationDetail]);
+  }, [resolveRevisionId, fetchQuotationDetail]);
 
   const submitForApproval = useCallback(async (quotationId) => {
     try {
@@ -451,6 +465,7 @@ export function QuotationsProvider({ children }) {
         deleteNegotiationStage,
         uploadDocument,
         sendMailLog,
+        fetchRevisionDocuments,
         submitForApproval,
       }}
     >
