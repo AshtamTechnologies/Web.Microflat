@@ -3,7 +3,11 @@ import { Modal, Button, CancelButton, Input, SearchableSelect, Textarea, Badge }
 import { useSalesOrdersContext } from '../../../context/SalesOrdersContext';
 import { useAuthContext } from '../../../context/AuthContext';
 import { useEmailTemplates } from '../../../context/EmailTemplatesContext';
-import { resolvePlainTextEmailFromTemplate } from '../../../utils/emailTemplateUtils';
+import {
+  resolvePlainTextEmailFromTemplate,
+  applyCustomPlaceholderValues,
+} from '../../../utils/emailTemplateUtils';
+import TemplatePlaceholdersFields from '../../../components/common/TemplatePlaceholdersFields';
 import { IconSend, IconAttachment } from '../../../constants/icons';
 
 function getDefaultOrderSubject(order) {
@@ -31,6 +35,9 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
   const [templates, setTemplates] = useState([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [missingPlaceholders, setMissingPlaceholders] = useState([]);
+  const [placeholderValues, setPlaceholderValues] = useState({});
+  const [rawTemplateContent, setRawTemplateContent] = useState({ subject: '', body: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const templateValues = useMemo(() => {
@@ -55,9 +62,15 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
 
   const applyTemplate = useCallback(
     async (template) => {
+      const defaultSubject = getDefaultOrderSubject(order);
+      const defaultBody = getDefaultOrderBody(order);
+
       if (!template) {
-        setSubject(getDefaultOrderSubject(order));
-        setBody(getDefaultOrderBody(order));
+        setRawTemplateContent({ subject: '', body: '' });
+        setMissingPlaceholders([]);
+        setPlaceholderValues({});
+        setSubject(defaultSubject);
+        setBody(defaultBody);
         return;
       }
 
@@ -66,11 +79,23 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
         templateValues,
         previewTemplate
       );
-      setSubject(resolved.subject || getDefaultOrderSubject(order));
-      setBody(resolved.body || getDefaultOrderBody(order));
+      const nextRawSubject = resolved.rawSubject || defaultSubject;
+      const nextRawBody = resolved.rawBody || defaultBody;
+      setRawTemplateContent({ subject: nextRawSubject, body: nextRawBody });
+      setMissingPlaceholders(resolved.missingPlaceholders || []);
+      setPlaceholderValues({});
+      setSubject(nextRawSubject);
+      setBody(nextRawBody);
     },
     [order, templateValues, previewTemplate]
   );
+
+  function handlePlaceholderChange(key, value) {
+    const nextValues = { ...placeholderValues, [key]: value };
+    setPlaceholderValues(nextValues);
+    setSubject(applyCustomPlaceholderValues(rawTemplateContent.subject, nextValues));
+    setBody(applyCustomPlaceholderValues(rawTemplateContent.body, nextValues));
+  }
 
   useEffect(() => {
     if (!isOpen || !order) return;
@@ -87,6 +112,9 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
       setSubject(getDefaultOrderSubject(order));
       setBody(getDefaultOrderBody(order));
       setSelectedTemplateId('');
+      setMissingPlaceholders([]);
+      setPlaceholderValues({});
+      setRawTemplateContent({ subject: '', body: '' });
       setIsLoadingTemplates(true);
 
       try {
@@ -110,6 +138,11 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
             previewTemplate
           );
           if (cancelled) return;
+          const nextRawSubject = resolved.rawSubject || getDefaultOrderSubject(order);
+          const nextRawBody = resolved.rawBody || getDefaultOrderBody(order);
+          setRawTemplateContent({ subject: nextRawSubject, body: nextRawBody });
+          setMissingPlaceholders(resolved.missingPlaceholders || []);
+          setPlaceholderValues({});
           if (resolved.subject) setSubject(resolved.subject);
           if (resolved.body) setBody(resolved.body);
         }
@@ -200,6 +233,12 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
             onChange={(e) => setCc(e.target.value)}
           />
         </div>
+
+        <TemplatePlaceholdersFields
+          missingPlaceholders={missingPlaceholders}
+          values={placeholderValues}
+          onChange={handlePlaceholderChange}
+        />
 
         <Input
           label="Subject"
