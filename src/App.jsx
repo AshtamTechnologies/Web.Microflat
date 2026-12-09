@@ -339,7 +339,8 @@ export default function App() {
 
               {/* Proforma Invoice Routes */}
               <Route path="/proforma-invoices" element={<ProformaInvoicesPage />} />
-              <Route path="/proforma-invoices/:id" element={<ProformaInvoiceFormPage />} />
+              <Route path="/proforma-invoices/:id" element={<ProformaInvoiceFormPage mode="view" />} />
+              <Route path="/proforma-invoices/:id/edit" element={<ProformaInvoiceFormPage mode="edit" />} />
 
               {/* Projects Routes */}
               <Route path="/projects" element={<ProjectsListPage />} />

@@ -19,6 +19,7 @@ import {
 import {
   IconBack,
   IconCheck,
+  IconEdit,
   IconFileText,
   IconFileCheck,
   IconDownload,
@@ -111,7 +112,7 @@ function mapPiToForm(pi) {
   };
 }
 
-export default function ProformaInvoiceFormPage() {
+export default function ProformaInvoiceFormPage({ mode = 'view' }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const { fetchStatesForCountry, getStatesForCountry } = useCountryState();
@@ -199,7 +200,8 @@ export default function ProformaInvoiceFormPage() {
     [lookups?.priceBases]
   );
 
-  const isEditable = Boolean(pi?.isEditable);
+  const canEditPi = Boolean(pi?.isEditable);
+  const isEditable = mode === 'edit' && canEditPi;
   const isExport = pi?.invoiceType === 'Export';
   const currency = pi?.currencyCode || 'INR';
 
@@ -367,6 +369,7 @@ export default function ProformaInvoiceFormPage() {
       const updated = await proformaInvoiceService.updateProformaInvoice(pi.id, payload);
       applyPiResponse(updated);
       toast.success('Proforma Invoice saved.');
+      navigate(`/proforma-invoices/${pi.id}`);
     } catch (err) {
       toast.error(err?.detail || err?.message || 'Failed to save Proforma Invoice');
     } finally {
@@ -486,16 +489,31 @@ export default function ProformaInvoiceFormPage() {
             )}
           </div>
         }
+        backButton={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            icon={IconBack}
+            onClick={() =>
+              navigate(mode === 'edit' ? `/proforma-invoices/${pi.id}` : '/proforma-invoices')
+            }
+          >
+            {mode === 'edit' ? 'Back to Proforma Invoice' : 'Back to Proforma Invoices'}
+          </Button>
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate('/proforma-invoices')}
-              icon={<IconBack size={14} />}
-            >
-              Back
-            </Button>
+            {mode === 'view' && canEditPi && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => navigate(`/proforma-invoices/${pi.id}/edit`)}
+                icon={<IconEdit size={14} />}
+              >
+                Edit
+              </Button>
+            )}
 
             <Button
               variant="secondary"
@@ -580,7 +598,7 @@ export default function ProformaInvoiceFormPage() {
         }
       />
 
-      {!isEditable && (
+      {!canEditPi && (
         <div className="p-3 rounded-xl border border-border bg-surface/50 flex items-center gap-2 text-xs text-text-muted">
           <IconInfo size={15} className="text-primary shrink-0" />
           <span>
