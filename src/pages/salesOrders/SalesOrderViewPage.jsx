@@ -37,6 +37,7 @@ import {
   EmptyState,
   FormattedHtmlBlock,
   IconButton,
+  TableActions,
 } from '../../components/ui';
 import { useSalesOrdersContext } from '../../context/SalesOrdersContext';
 import {
@@ -891,13 +892,17 @@ export default function SalesOrderViewPage() {
                       </Badge>
                     </Td>
                     <Td className="text-right">
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        onClick={() => navigate(`/proforma-invoices/${piRow.id}`)}
-                      >
-                        Open
-                      </Button>
+                      <TableActions
+                        onView={() => navigate(`/proforma-invoices/${piRow.id}`)}
+                        viewTooltip="View Proforma Invoice"
+                        onEdit={
+                          (piRow.status || '').toLowerCase() === 'draft'
+                            ? () => navigate(`/proforma-invoices/${piRow.id}/edit`)
+                            : undefined
+                        }
+                        editTooltip="Edit Draft Proforma Invoice"
+                        className="justify-end"
+                      />
                     </Td>
                   </tr>
                 ))}
@@ -1099,7 +1104,7 @@ export default function SalesOrderViewPage() {
         orderDate={order.orderConfirmationDate ? String(order.orderConfirmationDate).slice(0, 10) : ''}
         onCreated={(created) => {
           if (created?.id) {
-            navigate(`/proforma-invoices/${created.id}`);
+            navigate(`/proforma-invoices/${created.id}/edit`);
           } else {
             loadOrderProformaInvoices(order.id);
           }
