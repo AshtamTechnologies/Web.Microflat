@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Modal, Button, CancelButton, Input, SearchableSelect, Textarea, Badge } from '../../../components/ui';
+import { Modal, Button, CancelButton, Input, SearchableSelect, RichTextEditor, Badge } from '../../../components/ui';
 import { useSalesOrdersContext } from '../../../context/SalesOrdersContext';
 import { useAuthContext } from '../../../context/AuthContext';
 import { useEmailTemplates } from '../../../context/EmailTemplatesContext';
 import {
-  resolvePlainTextEmailFromTemplate,
+  resolveHtmlEmailFromTemplate,
   applyCustomPlaceholderValues,
+  plainTextToHtml,
 } from '../../../utils/emailTemplateUtils';
 import TemplatePlaceholdersFields from '../../../components/common/TemplatePlaceholdersFields';
 import { IconSend, IconAttachment } from '../../../constants/icons';
@@ -16,9 +17,11 @@ function getDefaultOrderSubject(order) {
 }
 
 function getDefaultOrderBody(order) {
-  return `Dear ${order?.contactPerson || 'Sir/Madam'},\n\nThank you for your purchase order${order?.clientPoNo ? ` (${order.clientPoNo})` : ''
+  return plainTextToHtml(
+    `Dear ${order?.contactPerson || 'Sir/Madam'},\n\nThank you for your purchase order${order?.clientPoNo ? ` (${order.clientPoNo})` : ''
     }. Please find attached our formal Order Confirmation ${order?.orderConfirmationNo || ''
-    }${order?.quotationNo ? ` against quotation ${order.quotationNo}` : ''}.\n\nBest Regards,\nMicroFlat Sales & Order Processing Team`;
+    }${order?.quotationNo ? ` against quotation ${order.quotationNo}` : ''}.\n\nBest Regards,\nMicroFlat Sales & Order Processing Team`
+  );
 }
 
 export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }) {
@@ -74,7 +77,7 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
         return;
       }
 
-      const resolved = await resolvePlainTextEmailFromTemplate(
+      const resolved = await resolveHtmlEmailFromTemplate(
         template,
         templateValues,
         previewTemplate
@@ -132,7 +135,7 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
         if (items.length > 0) {
           const first = items[0];
           setSelectedTemplateId(String(first.id));
-          const resolved = await resolvePlainTextEmailFromTemplate(
+          const resolved = await resolveHtmlEmailFromTemplate(
             first,
             templateValues,
             previewTemplate
@@ -200,7 +203,7 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
       isOpen={isOpen}
       onClose={onClose}
       title="Send Order Confirmation by Email"
-      maxWidth="max-w-xl"
+      maxWidth="max-w-2xl"
     >
       <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -247,11 +250,12 @@ export default function SendOrderMailModal({ isOpen, onClose, order, onSuccess }
           onChange={(e) => setSubject(e.target.value)}
         />
 
-        <Textarea
+        <RichTextEditor
           label="Email Message Body"
-          rows={5}
           value={body}
           onChange={(e) => setBody(e.target.value)}
+          placeholder="Write your email message here..."
+          minHeight="min-h-[180px]"
         />
 
         <div className="p-3 bg-surface rounded-xl border border-border flex items-center justify-between text-xs">
