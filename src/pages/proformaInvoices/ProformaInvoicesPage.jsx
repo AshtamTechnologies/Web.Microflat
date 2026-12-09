@@ -244,13 +244,16 @@ export default function ProformaInvoicesPage() {
       columnHelper.display({
         id: 'actions',
         header: 'ACTION',
-        size: 80,
+        size: 100,
         cell: (info) => {
           const row = info.row.original;
+          const isDraft = (row.status || '').toLowerCase() === 'draft';
           return (
             <TableActions
               onView={() => navigate(`/proforma-invoices/${row.id}`)}
-              viewTooltip="Open Proforma Invoice"
+              viewTooltip="View Proforma Invoice"
+              onEdit={isDraft ? () => navigate(`/proforma-invoices/${row.id}/edit`) : undefined}
+              editTooltip="Edit Draft Proforma Invoice"
               className="justify-end"
             />
           );
