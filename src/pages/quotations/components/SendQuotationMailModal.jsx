@@ -3,7 +3,11 @@ import { Modal, Button, CancelButton, Input, SearchableSelect, Textarea, Badge }
 import { useQuotationsContext } from '../../../context/QuotationsContext';
 import { useAuthContext } from '../../../context/AuthContext';
 import { useEmailTemplates } from '../../../context/EmailTemplatesContext';
-import { resolvePlainTextEmailFromTemplate } from '../../../utils/emailTemplateUtils';
+import {
+  resolvePlainTextEmailFromTemplate,
+  applyCustomPlaceholderValues,
+} from '../../../utils/emailTemplateUtils';
+import TemplatePlaceholdersFields from '../../../components/common/TemplatePlaceholdersFields';
 import toast from 'react-hot-toast';
 import { IconSend, IconAttachment } from '../../../constants/icons';
 
@@ -30,6 +34,9 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
   const [templates, setTemplates] = useState([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [missingPlaceholders, setMissingPlaceholders] = useState([]);
+  const [placeholderValues, setPlaceholderValues] = useState({});
+  const [rawTemplateContent, setRawTemplateContent] = useState({ subject: '', body: '' });
   const [documents, setDocuments] = useState([]);
   const [selectedDocIds, setSelectedDocIds] = useState([]);
   const [isLoadingDocs, setIsLoadingDocs] = useState(false);
@@ -58,9 +65,15 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
 
   const applyTemplate = useCallback(
     async (template) => {
+      const defaultSubject = getDefaultQuotationSubject(quotation, currentRev);
+      const defaultBody = getDefaultQuotationBody(quotation, currentRev);
+
       if (!template) {
-        setSubject(getDefaultQuotationSubject(quotation, currentRev));
-        setBody(getDefaultQuotationBody(quotation, currentRev));
+        setRawTemplateContent({ subject: '', body: '' });
+        setMissingPlaceholders([]);
+        setPlaceholderValues({});
+        setSubject(defaultSubject);
+        setBody(defaultBody);
         return;
       }
 
@@ -69,11 +82,23 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
         templateValues,
         previewTemplate
       );
-      setSubject(resolved.subject || getDefaultQuotationSubject(quotation, currentRev));
-      setBody(resolved.body || getDefaultQuotationBody(quotation, currentRev));
+      const nextRawSubject = resolved.rawSubject || defaultSubject;
+      const nextRawBody = resolved.rawBody || defaultBody;
+      setRawTemplateContent({ subject: nextRawSubject, body: nextRawBody });
+      setMissingPlaceholders(resolved.missingPlaceholders || []);
+      setPlaceholderValues({});
+      setSubject(nextRawSubject);
+      setBody(nextRawBody);
     },
     [quotation, currentRev, templateValues, previewTemplate]
   );
+
+  function handlePlaceholderChange(key, value) {
+    const nextValues = { ...placeholderValues, [key]: value };
+    setPlaceholderValues(nextValues);
+    setSubject(applyCustomPlaceholderValues(rawTemplateContent.subject, nextValues));
+    setBody(applyCustomPlaceholderValues(rawTemplateContent.body, nextValues));
+  }
 
   useEffect(() => {
     if (!isOpen || !quotation) return;
@@ -89,6 +114,9 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
       setSubject(getDefaultQuotationSubject(quotation, currentRev));
       setBody(getDefaultQuotationBody(quotation, currentRev));
       setSelectedTemplateId('');
+      setMissingPlaceholders([]);
+      setPlaceholderValues({});
+      setRawTemplateContent({ subject: '', body: '' });
       setIsLoadingTemplates(true);
 
       try {
@@ -112,6 +140,11 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
             previewTemplate
           );
           if (cancelled) return;
+          const nextRawSubject = resolved.rawSubject || getDefaultQuotationSubject(quotation, currentRev);
+          const nextRawBody = resolved.rawBody || getDefaultQuotationBody(quotation, currentRev);
+          setRawTemplateContent({ subject: nextRawSubject, body: nextRawBody });
+          setMissingPlaceholders(resolved.missingPlaceholders || []);
+          setPlaceholderValues({});
           if (resolved.subject) setSubject(resolved.subject);
           if (resolved.body) setBody(resolved.body);
         }
@@ -250,6 +283,12 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
             onChange={(e) => setCc(e.target.value)}
           />
         </div>
+
+        <TemplatePlaceholdersFields
+          missingPlaceholders={missingPlaceholders}
+          values={placeholderValues}
+          onChange={handlePlaceholderChange}
+        />
 
         <Input
           label="Subject"

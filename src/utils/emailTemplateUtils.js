@@ -73,29 +73,106 @@ export function substituteTemplatePlaceholders(text, values = {}) {
 }
 
 /**
- * Resolves a template's subject and plain-text body using previewTemplate (with local fallback).
+ * Extracts unique {{Placeholder}} token names from one or more strings, preserving order.
+ *
+ * @param {...(string|null|undefined)} texts
+ * @returns {string[]}
+ */
+export function extractTemplatePlaceholders(...texts) {
+  const seen = new Set();
+  const result = [];
+
+  for (const text of texts) {
+    if (!text) continue;
+    const matches = String(text).matchAll(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g);
+    for (const match of matches) {
+      const key = match[1];
+      const normalized = key.toLowerCase();
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        result.push(key);
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Formats a placeholder key (e.g. "Quotation_No" or "ContactPerson") as a readable field label.
+ *
+ * @param {string} key
+ * @returns {string}
+ */
+export function formatPlaceholderLabel(key) {
+  return String(key || '')
+    .replace(/_/g, ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Substitutes non-empty user-provided placeholder values into raw template text.
+ * Empty values leave {{Placeholder}} intact so the user can see what is still unfilled.
+ *
+ * @param {string} text
+ * @param {Record<string, string>} customValues
+ * @returns {string}
+ */
+export function applyCustomPlaceholderValues(text, customValues = {}) {
+  if (!text) return '';
+
+  const nonEmpty = {};
+  for (const [key, val] of Object.entries(customValues)) {
+    if (val != null && String(val).trim() !== '') {
+      nonEmpty[key] = String(val);
+    }
+  }
+
+  return substituteTemplatePlaceholders(text, nonEmpty);
+}
+
+/**
+ * Resolves a template's subject, plain-text body, and any missing placeholders
+ * using previewTemplate (with local fallback).
  *
  * @param {object} template
  * @param {Record<string, string | number | null | undefined>} values
- * @param {(id: number|string, values: object) => Promise<{ subject?: string, body?: string }>} previewFn
- * @returns {Promise<{ subject: string, body: string }>}
+ * @param {(id: number|string, values: object) => Promise<{ subject?: string, body?: string, missingPlaceholders?: string[] }>} previewFn
+ * @returns {Promise<{ subject: string, body: string, rawSubject: string, rawBody: string, missingPlaceholders: string[] }>}
  */
 export async function resolvePlainTextEmailFromTemplate(template, values, previewFn) {
-  let rawSubject = template?.subject || '';
-  let rawBody = template?.body || '';
+  let sourceSubject = template?.subject || '';
+  let sourceBody = template?.body || '';
+  let apiMissing = null;
 
   if (previewFn && template?.id) {
     try {
       const preview = await previewFn(template.id, values);
-      if (preview?.subject) rawSubject = preview.subject;
-      if (preview?.body) rawBody = preview.body;
+      if (preview?.subject) sourceSubject = preview.subject;
+      if (preview?.body) sourceBody = preview.body;
+      if (Array.isArray(preview?.missingPlaceholders)) {
+        apiMissing = preview.missingPlaceholders.filter(Boolean);
+      }
     } catch {
       // Fall back to local placeholder substitution below
     }
   }
 
-  const subject = substituteTemplatePlaceholders(rawSubject, values).trim();
-  const body = htmlToPlainText(substituteTemplatePlaceholders(rawBody, values));
+  const rawSubject = substituteTemplatePlaceholders(sourceSubject, values).trim();
+  const rawBody = htmlToPlainText(substituteTemplatePlaceholders(sourceBody, values));
 
-  return { subject, body };
+  const missingPlaceholders =
+    apiMissing !== null
+      ? Array.from(new Set(apiMissing))
+      : extractTemplatePlaceholders(rawSubject, rawBody);
+
+  return {
+    subject: rawSubject,
+    body: rawBody,
+    rawSubject,
+    rawBody,
+    missingPlaceholders,
+  };
 }
