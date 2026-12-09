@@ -134,15 +134,21 @@ export function applyCustomPlaceholderValues(text, customValues = {}) {
 }
 
 /**
- * Resolves a template's subject, plain-text body, and any missing placeholders
- * using previewTemplate (with local fallback).
+ * Converts plain text (with newlines) into simple paragraph/line-break HTML for RichTextEditor.
  *
- * @param {object} template
- * @param {Record<string, string | number | null | undefined>} values
- * @param {(id: number|string, values: object) => Promise<{ subject?: string, body?: string, missingPlaceholders?: string[] }>} previewFn
- * @returns {Promise<{ subject: string, body: string, rawSubject: string, rawBody: string, missingPlaceholders: string[] }>}
+ * @param {string} text
+ * @returns {string}
  */
-export async function resolvePlainTextEmailFromTemplate(template, values, previewFn) {
+export function plainTextToHtml(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/\r\n/g, '\n')
+    .split(/\n{2,}/)
+    .map((para) => `<p>${para.replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
+
+async function resolveEmailFromTemplateInternal(template, values, previewFn, { plainText = true } = {}) {
   let sourceSubject = template?.subject || '';
   let sourceBody = template?.body || '';
   let apiMissing = null;
@@ -161,7 +167,12 @@ export async function resolvePlainTextEmailFromTemplate(template, values, previe
   }
 
   const rawSubject = substituteTemplatePlaceholders(sourceSubject, values).trim();
-  const rawBody = htmlToPlainText(substituteTemplatePlaceholders(sourceBody, values));
+  const substitutedBody = substituteTemplatePlaceholders(sourceBody, values);
+  const rawBody = plainText
+    ? htmlToPlainText(substitutedBody)
+    : /<[a-z][\s\S]*>/i.test(substitutedBody)
+      ? substitutedBody
+      : plainTextToHtml(substitutedBody);
 
   const missingPlaceholders =
     apiMissing !== null
@@ -175,4 +186,30 @@ export async function resolvePlainTextEmailFromTemplate(template, values, previe
     rawBody,
     missingPlaceholders,
   };
+}
+
+/**
+ * Resolves a template's subject, plain-text body, and any missing placeholders
+ * using previewTemplate (with local fallback).
+ *
+ * @param {object} template
+ * @param {Record<string, string | number | null | undefined>} values
+ * @param {(id: number|string, values: object) => Promise<{ subject?: string, body?: string, missingPlaceholders?: string[] }>} previewFn
+ * @returns {Promise<{ subject: string, body: string, rawSubject: string, rawBody: string, missingPlaceholders: string[] }>}
+ */
+export async function resolvePlainTextEmailFromTemplate(template, values, previewFn) {
+  return resolveEmailFromTemplateInternal(template, values, previewFn, { plainText: true });
+}
+
+/**
+ * Resolves a template's subject, rich HTML body, and any missing placeholders
+ * using previewTemplate (with local fallback).
+ *
+ * @param {object} template
+ * @param {Record<string, string | number | null | undefined>} values
+ * @param {(id: number|string, values: object) => Promise<{ subject?: string, body?: string, missingPlaceholders?: string[] }>} previewFn
+ * @returns {Promise<{ subject: string, body: string, rawSubject: string, rawBody: string, missingPlaceholders: string[] }>}
+ */
+export async function resolveHtmlEmailFromTemplate(template, values, previewFn) {
+  return resolveEmailFromTemplateInternal(template, values, previewFn, { plainText: false });
 }
