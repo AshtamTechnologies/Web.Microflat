@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Modal, Button, CancelButton, Input, SearchableSelect, Textarea, Badge } from '../../../components/ui';
+import { Modal, Button, CancelButton, Input, SearchableSelect, RichTextEditor, Badge } from '../../../components/ui';
 import { useQuotationsContext } from '../../../context/QuotationsContext';
 import { useAuthContext } from '../../../context/AuthContext';
 import { useEmailTemplates } from '../../../context/EmailTemplatesContext';
 import {
-  resolvePlainTextEmailFromTemplate,
+  resolveHtmlEmailFromTemplate,
   applyCustomPlaceholderValues,
+  plainTextToHtml,
 } from '../../../utils/emailTemplateUtils';
 import TemplatePlaceholdersFields from '../../../components/common/TemplatePlaceholdersFields';
 import toast from 'react-hot-toast';
@@ -16,7 +17,9 @@ function getDefaultQuotationSubject(quotation, currentRev) {
 }
 
 function getDefaultQuotationBody(quotation, currentRev) {
-  return `Dear ${quotation?.contactPerson || 'Sir/Madam'},\n\nPlease find attached our official commercial quotation ${quotation?.quotationNo || ''} (Revision ${currentRev}) for your kind consideration.\n\nLooking forward to your valued feedback.\n\nBest Regards,\nMicroFlat Sales & Estimation Team`;
+  return plainTextToHtml(
+    `Dear ${quotation?.contactPerson || 'Sir/Madam'},\n\nPlease find attached our official commercial quotation ${quotation?.quotationNo || ''} (Revision ${currentRev}) for your kind consideration.\n\nLooking forward to your valued feedback.\n\nBest Regards,\nMicroFlat Sales & Estimation Team`
+  );
 }
 
 export default function SendQuotationMailModal({ isOpen, onClose, quotation, onSuccess }) {
@@ -77,7 +80,7 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
         return;
       }
 
-      const resolved = await resolvePlainTextEmailFromTemplate(
+      const resolved = await resolveHtmlEmailFromTemplate(
         template,
         templateValues,
         previewTemplate
@@ -134,7 +137,7 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
         if (items.length > 0) {
           const first = items[0];
           setSelectedTemplateId(String(first.id));
-          const resolved = await resolvePlainTextEmailFromTemplate(
+          const resolved = await resolveHtmlEmailFromTemplate(
             first,
             templateValues,
             previewTemplate
@@ -246,7 +249,7 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
       isOpen={isOpen}
       onClose={onClose}
       title="Send Quotation by Email"
-      maxWidth="max-w-xl"
+      maxWidth="max-w-2xl"
     >
       <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -297,11 +300,12 @@ export default function SendQuotationMailModal({ isOpen, onClose, quotation, onS
           onChange={(e) => setSubject(e.target.value)}
         />
 
-        <Textarea
+        <RichTextEditor
           label="Email Message Body"
-          rows={5}
           value={body}
           onChange={(e) => setBody(e.target.value)}
+          placeholder="Write your email message here..."
+          minHeight="min-h-[180px]"
         />
 
         {/* Attachments */}
