@@ -53,6 +53,7 @@ import { useUsersContext } from '../../context/UsersContext';
 import { useAuthContext } from '../../context/AuthContext';
 import { useStandardsContext } from '../../context/StandardsContext';
 import { usePaymentTermsContext } from '../../context/PaymentTermsContext';
+import { useDeliveryTermsContext } from '../../context/DeliveryTermsContext';
 import { calculateFlatnessTolerance, normalizeGradeCode } from '../../utils/flatnessFormula';
 import { getTodayISO } from '../../utils/dateUtils';
 import {
@@ -104,6 +105,7 @@ export default function QuotationFormPage() {
   const { inquiries = [], fetchInquiries, updateInquiry } = useInquiriesContext();
   const { clients = [], ensureClientsLoaded, loadClients } = useClientsContext();
   const { paymentTerms: masterPaymentTerms = [] } = usePaymentTermsContext?.() || {};
+  const { deliveryTerms: masterDeliveryTerms = [] } = useDeliveryTermsContext?.() || {};
   const { allUsers = [], users = [], ensureAllActiveUsersLoaded } = useUsersContext();
   const { user } = useAuthContext();
   const userList = allUsers.length > 0 ? allUsers : users;
@@ -175,10 +177,15 @@ export default function QuotationFormPage() {
     currencyId: 2,
     validUntil: '',
     paymentTerms: [],
+    paymentTermIds: [],
     paymentTermId: null,
     deliveryTerms: [],
+    deliveryTermIds: [],
     deliveryTermId: null,
     termsAndConditions: '',
+    packingCharges: '',
+    freightCharges: '',
+    freightText: '',
     otherCharges: 0,
     otherChargesDescription: '',
     taxTreatment: 'INTRA_STATE',
@@ -250,6 +257,7 @@ export default function QuotationFormPage() {
   const [drawerHsnCode, setDrawerHsnCode] = useState('');
   const [drawerAccessoryName, setDrawerAccessoryName] = useState('');
   const [drawerAccessoryRate, setDrawerAccessoryRate] = useState('');
+  const [drawerDiscountPercent, setDrawerDiscountPercent] = useState('');
   const [drawerQty, setDrawerQty] = useState('1');
   const [drawerRate, setDrawerRate] = useState('');
   const [drawerRateSource, setDrawerRateSource] = useState('Manual');
@@ -608,6 +616,10 @@ export default function QuotationFormPage() {
             .trim(),
           quantity: Number(it.quantity) || 1,
           rate: Number(it.rate) || 0,
+          discountPercent:
+            it.discountPercent !== undefined && it.discountPercent !== null && it.discountPercent !== ''
+              ? Number(it.discountPercent)
+              : null,
           rateSource: it.rateSource || 'None',
           priceCandidates: Array.isArray(it.priceCandidates) ? it.priceCandidates : null,
           optionExtras: Number(it.optionExtras) || 0,
@@ -648,10 +660,16 @@ export default function QuotationFormPage() {
       currency: resolvedCurrency,
       currencyId: prefillCurrencyId,
       paymentTerms: (prefillPaymentTerms || prev.paymentTerms || []).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t)),
+      paymentTermIds: Array.isArray(prefill?.paymentTermIds)
+        ? prefill.paymentTermIds
+        : (prefill?.paymentTermId ? [Number(prefill.paymentTermId)] : prev.paymentTermIds || []),
       paymentTermId: prefill?.paymentTermId || prev.paymentTermId,
       deliveryTerms: (prefill?.deliveryTerms
         ? (Array.isArray(prefill.deliveryTerms) ? prefill.deliveryTerms : [prefill.deliveryTerms])
         : prev.deliveryTerms || []).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t)),
+      deliveryTermIds: Array.isArray(prefill?.deliveryTermIds)
+        ? prefill.deliveryTermIds
+        : (prefill?.deliveryTermId ? [Number(prefill.deliveryTermId)] : prev.deliveryTermIds || []),
       deliveryTermId: prefill?.deliveryTermId || prev.deliveryTermId || null,
       items: mappedItems.length > 0 ? mappedItems : prev.items,
     }));
@@ -818,41 +836,55 @@ export default function QuotationFormPage() {
         }).catch((e) => console.warn('Could not load client details for revision:', e));
       }
 
+      const toTermsList = (names, raw, ids) => {
+        if (Array.isArray(names) && names.length > 0) {
+          return names.map(String).map((s) => s.trim()).filter((s) => s && !isHtmlMarkup(s));
+        }
+        if (Array.isArray(raw) && raw.length > 0) {
+          return raw.filter((t) => typeof t !== 'string' || !isHtmlMarkup(t));
+        }
+        if (typeof raw === 'string' && raw.trim() && !isHtmlMarkup(raw)) {
+          return raw.split(',').map((s) => s.trim()).filter(Boolean);
+        }
+        if (Array.isArray(ids) && ids.length > 0) {
+          return ids.map(String);
+        }
+        return [];
+      };
+
       const resolvedPaymentTermId =
         targetQuotation.paymentTermId ||
         latestRev?.paymentTermId ||
         null;
 
-      const rawPaymentTerms =
-        targetQuotation.paymentTerms ||
-        targetQuotation.paymentTermName ||
-        latestRev?.paymentTerms ||
-        latestRev?.paymentTermName ||
-        (resolvedPaymentTermId ? String(resolvedPaymentTermId) : '');
+      const resolvedPaymentTermIds = Array.isArray(targetQuotation.paymentTermIds) && targetQuotation.paymentTermIds.length > 0
+        ? targetQuotation.paymentTermIds.map(Number).filter(Boolean)
+        : (Array.isArray(latestRev?.paymentTermIds) && latestRev.paymentTermIds.length > 0
+            ? latestRev.paymentTermIds.map(Number).filter(Boolean)
+            : (resolvedPaymentTermId ? [Number(resolvedPaymentTermId)] : []));
 
-      const initialPaymentTerms = (
-        Array.isArray(rawPaymentTerms)
-          ? rawPaymentTerms
-          : rawPaymentTerms ? [rawPaymentTerms] : []
-      ).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t));
+      const initialPaymentTerms = toTermsList(
+        targetQuotation.paymentTermNames?.length ? targetQuotation.paymentTermNames : latestRev?.paymentTermNames,
+        targetQuotation.paymentTerms || targetQuotation.paymentTermName || latestRev?.paymentTerms || latestRev?.paymentTermName,
+        resolvedPaymentTermIds
+      );
 
       const resolvedDeliveryTermId =
         targetQuotation.deliveryTermId ||
         latestRev?.deliveryTermId ||
         null;
 
-      const rawDeliveryTerms =
-        targetQuotation.deliveryTerms ||
-        targetQuotation.deliveryTermName ||
-        latestRev?.deliveryTerms ||
-        latestRev?.deliveryTermName ||
-        (resolvedDeliveryTermId ? String(resolvedDeliveryTermId) : '');
+      const resolvedDeliveryTermIds = Array.isArray(targetQuotation.deliveryTermIds) && targetQuotation.deliveryTermIds.length > 0
+        ? targetQuotation.deliveryTermIds.map(Number).filter(Boolean)
+        : (Array.isArray(latestRev?.deliveryTermIds) && latestRev.deliveryTermIds.length > 0
+            ? latestRev.deliveryTermIds.map(Number).filter(Boolean)
+            : (resolvedDeliveryTermId ? [Number(resolvedDeliveryTermId)] : []));
 
-      const initialDeliveryTerms = (
-        Array.isArray(rawDeliveryTerms)
-          ? rawDeliveryTerms
-          : rawDeliveryTerms ? [rawDeliveryTerms] : []
-      ).filter((t) => typeof t !== 'string' || !isHtmlMarkup(t));
+      const initialDeliveryTerms = toTermsList(
+        targetQuotation.deliveryTermNames?.length ? targetQuotation.deliveryTermNames : latestRev?.deliveryTermNames,
+        targetQuotation.deliveryTerms || targetQuotation.deliveryTermName || latestRev?.deliveryTerms || latestRev?.deliveryTermName,
+        resolvedDeliveryTermIds
+      );
 
       setFormData({
         quotationNo: targetQuotation.quotationNo,
@@ -876,11 +908,18 @@ export default function QuotationFormPage() {
         currency: targetQuotation.currency || 'INR',
         currencyId: targetQuotation.currencyId || 2,
         validUntil: targetQuotation.validUntil || '',
+        paymentTermIds: resolvedPaymentTermIds,
         paymentTermId: resolvedPaymentTermId,
+        deliveryTermIds: resolvedDeliveryTermIds,
         deliveryTermId: resolvedDeliveryTermId,
         paymentTerms: initialPaymentTerms,
         deliveryTerms: initialDeliveryTerms,
         termsAndConditions: targetQuotation.termsAndConditions || '',
+        packingCharges: targetQuotation.packingCharges ?? latestRev?.packingCharges ?? '',
+        freightCharges: targetQuotation.freightCharges ?? latestRev?.freightCharges ?? '',
+        freightText: targetQuotation.freightText || latestRev?.freightText || '',
+        otherCharges: targetQuotation.otherCharges ?? latestRev?.otherCharges ?? 0,
+        otherChargesDescription: targetQuotation.otherChargesDescription || latestRev?.otherChargesDescription || '',
         taxTreatment: targetQuotation.taxTreatment || 'INTRA_STATE',
         selectedTaxIds: (targetQuotation.taxes || latestRev?.taxes || [])
           .map((t) => Number(t.taxConfigDetailId || t.id || t))
@@ -1501,15 +1540,24 @@ export default function QuotationFormPage() {
     return matchedById ? matchedById.value : (formData.contactPerson || '');
   }, [clientContactOptions, formData.contactPerson, formData.clientContactId]);
 
-  // Real-time Totals Calculation with dynamic multiple taxes & header otherCharges
+  // Real-time Totals Calculation with dynamic multiple taxes & header charges
   const totals = useMemo(() => {
     return calculateQuotationTotals(
       formData.items,
       formData.taxTreatment,
       selectedTaxObjects,
-      formData.otherCharges
+      formData.otherCharges,
+      formData.packingCharges,
+      formData.freightCharges
     );
-  }, [formData.items, formData.taxTreatment, selectedTaxObjects, formData.otherCharges]);
+  }, [
+    formData.items,
+    formData.taxTreatment,
+    selectedTaxObjects,
+    formData.otherCharges,
+    formData.packingCharges,
+    formData.freightCharges,
+  ]);
 
   // Expand / Collapse Product Description Helpers
   const getItemDescKey = useCallback((item, idx) => item.id || `row-${idx}`, []);
@@ -1560,6 +1608,7 @@ export default function QuotationFormPage() {
     setDrawerHsnCode('');
     setDrawerAccessoryName('');
     setDrawerAccessoryRate('');
+    setDrawerDiscountPercent('');
     setDrawerQty('1');
     setDrawerRate('');
     setDrawerRateSource('Manual');
@@ -1655,6 +1704,11 @@ export default function QuotationFormPage() {
     setDrawerAccessoryRate(
       item.accessoryRate !== undefined && item.accessoryRate !== null && item.accessoryRate !== ''
         ? String(item.accessoryRate)
+        : ''
+    );
+    setDrawerDiscountPercent(
+      item.discountPercent !== undefined && item.discountPercent !== null && item.discountPercent !== ''
+        ? String(item.discountPercent)
         : ''
     );
     setDrawerQty(String(item.quantity || 1));
@@ -1942,6 +1996,18 @@ export default function QuotationFormPage() {
       return;
     }
 
+    const hasDiscount =
+      drawerDiscountPercent !== '' &&
+      drawerDiscountPercent !== null &&
+      drawerDiscountPercent !== undefined;
+    if (hasDiscount) {
+      const dp = Number(drawerDiscountPercent);
+      if (isNaN(dp) || dp < 0 || dp > 100) {
+        toast.error('Discount % must be between 0 and 100.');
+        return;
+      }
+    }
+
     const matchedStandardObj =
       (activeProductObj?.standards || []).find(
         (s) => String(s.standardCode || s.id || s.standardId).toLowerCase() === String(effectiveDrawerStandard || '').toLowerCase()
@@ -2008,6 +2074,7 @@ export default function QuotationFormPage() {
       description: drawerDescription.trim() || defaultDesc,
       quantity: Math.max(1, Number(drawerQty) || 1),
       rate: Number(drawerRate) || 0,
+      discountPercent: hasDiscount ? Number(drawerDiscountPercent) : null,
       rateSource: drawerRateSource,
       otherCharges: Number(drawerOtherCharges) || 0,
       taxPercent,
@@ -2659,8 +2726,9 @@ export default function QuotationFormPage() {
                   </tr>
                 ) : (
                   formData.items.map((item, idx) => {
+                    const discPct = Number(item.discountPercent) || 0;
                     const lineAmount =
-                      (Number(item.quantity) || 0) * (Number(item.rate) || 0) +
+                      (Number(item.quantity) || 0) * (Number(item.rate) || 0) * (1 - discPct / 100) +
                       (Number(item.otherCharges) || 0);
                     const lineTax = (lineAmount * (Number(item.taxPercent) || 0)) / 100;
                     const lineTotalWithTax = lineAmount + lineTax;
@@ -2732,6 +2800,11 @@ export default function QuotationFormPage() {
 
                         <Td className="text-right font-mono text-xs text-heading align-top">
                           <div>{formatCurrency(item.rate, formData.currency)}</div>
+                          {discPct > 0 && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-3xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                              -{discPct}% disc
+                            </span>
+                          )}
                           {item.rateSource === 'Ambiguous' && Array.isArray(item.priceCandidates) && item.priceCandidates.length > 0 && (
                             <button
                               type="button"
@@ -2802,6 +2875,50 @@ export default function QuotationFormPage() {
                   <span>Commercial Treatment & Pricing Notes</span>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Input
+                    label={`Packing Charges (${formData.currency})`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={formData.packingCharges ?? ''}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, packingCharges: e.target.value }))}
+                  />
+                  <Input
+                    label={`Freight Charges (${formData.currency})`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={formData.freightCharges ?? ''}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, freightCharges: e.target.value }))}
+                  />
+                  <Input
+                    label="Freight Text"
+                    placeholder="e.g. FOR / To Pay"
+                    value={formData.freightText || ''}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, freightText: e.target.value }))}
+                  />
+                  <Input
+                    label={`Other Charges (${formData.currency})`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={formData.otherCharges ?? ''}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, otherCharges: e.target.value }))}
+                  />
+                  <div className="sm:col-span-2">
+                    <Input
+                      label="Other Charges Desc."
+                      placeholder="e.g. Insurance / Handling"
+                      value={formData.otherChargesDescription || ''}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, otherChargesDescription: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <SearchableMultiSelect
                     label="Applicable Taxes"
@@ -2847,6 +2964,27 @@ export default function QuotationFormPage() {
                     {formatCurrency(totals.subtotal, formData.currency)}
                   </span>
                 </div>
+
+                {Number(totals.packingCharges) > 0 && (
+                  <div className="flex justify-between items-center text-text-muted">
+                    <span>Packing Charges:</span>
+                    <span className="font-mono font-semibold text-heading">
+                      {formatCurrency(totals.packingCharges, formData.currency)}
+                    </span>
+                  </div>
+                )}
+
+                {Number(totals.freightCharges) > 0 && (
+                  <div className="flex justify-between items-center text-text-muted">
+                    <span>
+                      Freight Charges
+                      {formData.freightText ? ` (${formData.freightText})` : ''}:
+                    </span>
+                    <span className="font-mono font-semibold text-heading">
+                      {formatCurrency(totals.freightCharges, formData.currency)}
+                    </span>
+                  </div>
+                )}
 
                 {Number(totals.otherCharges) > 0 && (
                   <div className="flex justify-between items-center text-text-muted">
@@ -3044,20 +3182,24 @@ export default function QuotationFormPage() {
               maxDisplayTags={10}
               onChange={(e) => {
                 const val = Array.isArray(e) ? e : e?.target?.value || [];
-                let resolvedPaymentTermId = null;
-                let nextPaymentTerms = val;
-                if (val.length > 0 && Array.isArray(masterPaymentTerms) && masterPaymentTerms.length > 0) {
-                  const chosenVal = val[val.length - 1];
-                  const chosenStr = typeof chosenVal === 'object' ? chosenVal.termCode || chosenVal.termName : String(chosenVal);
-                  const matchedTerm = masterPaymentTerms.find((t) =>
-                    chosenStr.includes(t.termCode) || chosenStr.includes(t.termName) || String(t.id) === chosenStr
-                  );
-                  if (matchedTerm?.id || matchedTerm?.paymentTermId) {
-                    resolvedPaymentTermId = matchedTerm.id || matchedTerm.paymentTermId;
-                  }
-                  nextPaymentTerms = [chosenVal];
-                }
-                setFormData((prev) => ({ ...prev, paymentTerms: nextPaymentTerms, paymentTermId: resolvedPaymentTermId }));
+                const matchedIds = val
+                  .map((v) => {
+                    const str = typeof v === 'object' ? (v.value || v.termCode || v.termName || '') : String(v);
+                    const found = masterPaymentTerms.find(
+                      (t) =>
+                        String(t.id || t.paymentTermId) === str ||
+                        (t.termCode && str.includes(t.termCode)) ||
+                        (t.termName && str.includes(t.termName))
+                    );
+                    return found ? Number(found.id || found.paymentTermId) : null;
+                  })
+                  .filter((tid) => Number.isFinite(tid) && tid > 0);
+                setFormData((prev) => ({
+                  ...prev,
+                  paymentTerms: val,
+                  paymentTermIds: matchedIds,
+                  paymentTermId: matchedIds[0] ?? null,
+                }));
               }}
             />
 
@@ -3068,10 +3210,23 @@ export default function QuotationFormPage() {
               maxDisplayTags={10}
               onChange={(e) => {
                 const val = Array.isArray(e) ? e : e?.target?.value || [];
+                const matchedIds = val
+                  .map((v) => {
+                    const str = typeof v === 'object' ? (v.value || v.termCode || v.termName || '') : String(v);
+                    const found = masterDeliveryTerms.find(
+                      (t) =>
+                        String(t.id || t.deliveryTermId) === str ||
+                        (t.termCode && str.includes(t.termCode)) ||
+                        (t.termName && str.includes(t.termName))
+                    );
+                    return found ? Number(found.id || found.deliveryTermId) : null;
+                  })
+                  .filter((tid) => Number.isFinite(tid) && tid > 0);
                 setFormData((prev) => ({
                   ...prev,
                   deliveryTerms: val,
-                  ...(val.length === 0 ? { deliveryTermId: null } : {}),
+                  deliveryTermIds: matchedIds,
+                  deliveryTermId: matchedIds[0] ?? null,
                 }));
               }}
             />
@@ -3253,6 +3408,17 @@ export default function QuotationFormPage() {
                 }}
               />
             </div>
+
+            <Input
+              label="Discount %"
+              type="number"
+              step="0.01"
+              min="0"
+              max="100"
+              placeholder="0"
+              value={drawerDiscountPercent}
+              onChange={(e) => setDrawerDiscountPercent(e.target.value)}
+            />
 
             <Input
               label={`Other Charges (${formData.currency})`}

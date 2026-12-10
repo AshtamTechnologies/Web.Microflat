@@ -52,6 +52,8 @@ import {
   IconButton,
 } from '../../components/ui';
 import { useQuotationsContext } from '../../context/QuotationsContext';
+import { usePaymentTermsContext } from '../../context/PaymentTermsContext';
+import { useDeliveryTermsContext } from '../../context/DeliveryTermsContext';
 import { clientService, quotationService } from '../../services';
 import { formatCurrency } from '../../mocks/quotations';
 import { formatAddressValue } from '../../models/quotations/quotationModel';
@@ -77,6 +79,13 @@ export default function QuotationViewPage() {
   const location = useLocation();
   const fromPath = location.state?.from;
   const { getQuotationById, fetchQuotationDetail, fetchLookups, submitForApproval, deleteNegotiationStage, lookups } = useQuotationsContext();
+  const { paymentTerms: masterPaymentTerms = [], ensurePaymentTermsLoaded } = usePaymentTermsContext?.() || {};
+  const { deliveryTerms: masterDeliveryTerms = [], ensureDeliveryTermsLoaded } = useDeliveryTermsContext?.() || {};
+
+  useEffect(() => {
+    ensurePaymentTermsLoaded?.();
+    ensureDeliveryTermsLoaded?.();
+  }, [ensurePaymentTermsLoaded, ensureDeliveryTermsLoaded]);
   const [quotationDetail, setQuotationDetail] = useState(null);
   const [clientDetail, setClientDetail] = useState(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
@@ -823,7 +832,11 @@ export default function QuotationViewPage() {
         totalTax: quotation.totalTax,
         grandTotal: quotation.grandTotal,
         paymentTerms: quotation.paymentTerms,
+        paymentTermIds: quotation.paymentTermIds,
+        paymentTermNames: quotation.paymentTermNames,
         deliveryTerms: quotation.deliveryTerms,
+        deliveryTermIds: quotation.deliveryTermIds,
+        deliveryTermNames: quotation.deliveryTermNames,
       };
     }
 
@@ -924,9 +937,13 @@ export default function QuotationViewPage() {
     const taxesSum = activeTaxes.reduce((acc, t) => acc + (Number(t.taxAmount) || 0), 0);
     const totalTax = rawTotalTax > 0 ? rawTotalTax : (fallbackTotalTax > 0 ? fallbackTotalTax : taxesSum);
 
+    const packingCharges = Number(activeRevision?.packingCharges ?? quotation?.packingCharges ?? 0);
+    const freightCharges = Number(activeRevision?.freightCharges ?? quotation?.freightCharges ?? 0);
+    const freightText = activeRevision?.freightText || quotation?.freightText || '';
     const otherCharges = Number(activeRevision?.otherCharges ?? quotation?.otherCharges ?? 0);
+    const otherChargesDescription = activeRevision?.otherChargesDescription || quotation?.otherChargesDescription || '';
     const rawGrandTotal = Number(activeRevision?.grandTotal ?? quotation?.grandTotal);
-    const grandTotal = rawGrandTotal > 0 ? rawGrandTotal : (subtotal + otherCharges + totalTax);
+    const grandTotal = rawGrandTotal > 0 ? rawGrandTotal : (subtotal + packingCharges + freightCharges + otherCharges + totalTax);
 
     const lineTaxAmount = Number(
       activeRevision?.lineTaxAmount ??
@@ -948,7 +965,11 @@ export default function QuotationViewPage() {
 
     return {
       subtotal,
+      packingCharges,
+      freightCharges,
+      freightText,
       otherCharges,
+      otherChargesDescription,
       lineTaxAmount,
       taxAmount: totalTax,
       totalTax,
@@ -1668,8 +1689,9 @@ export default function QuotationViewPage() {
                     </tr>
                   ) : (
                     displayedItems.map((item, idx) => {
+                    const discPct = Number(item.discountPercent) || 0;
                     const lineAmount =
-                      (Number(item.quantity) || 0) * (Number(item.rate) || 0) +
+                      (Number(item.quantity) || 0) * (Number(item.rate) || 0) * (1 - discPct / 100) +
                       (Number(item.otherCharges) || 0);
                     const lineTax = (lineAmount * (Number(item.taxPercent) || 0)) / 100;
                     const lineTotalWithTax = lineAmount + lineTax;
@@ -1741,7 +1763,12 @@ export default function QuotationViewPage() {
                           {item.quantity}
                         </Td>
                         <Td className="text-right font-mono text-xs text-heading align-top">
-                          {formatCurrency(item.rate, quotation.currency)}
+                          <div>{formatCurrency(item.rate, quotation.currency)}</div>
+                          {discPct > 0 && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-3xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                              -{discPct}% disc
+                            </span>
+                          )}
                         </Td>
                         <Td className="text-right font-mono text-xs text-text-muted align-top">
                           {Number(item.otherCharges) > 0
@@ -1809,9 +1836,33 @@ export default function QuotationViewPage() {
                   </span>
                 </div>
 
+                {Number(activeTotalsBreakdown.packingCharges) > 0 && (
+                  <div className="flex justify-between text-text-muted">
+                    <span>Packing Charges:</span>
+                    <span className="font-mono font-semibold text-heading">
+                      {formatCurrency(activeTotalsBreakdown.packingCharges, quotation.currency)}
+                    </span>
+                  </div>
+                )}
+
+                {Number(activeTotalsBreakdown.freightCharges) > 0 && (
+                  <div className="flex justify-between text-text-muted">
+                    <span>
+                      Freight Charges
+                      {activeTotalsBreakdown.freightText ? ` (${activeTotalsBreakdown.freightText})` : ''}:
+                    </span>
+                    <span className="font-mono font-semibold text-heading">
+                      {formatCurrency(activeTotalsBreakdown.freightCharges, quotation.currency)}
+                    </span>
+                  </div>
+                )}
+
                 {Number(activeTotalsBreakdown.otherCharges || activeRevision?.otherCharges) > 0 && (
                   <div className="flex justify-between text-text-muted">
-                    <span>Other Charges:</span>
+                    <span>
+                      Other Charges
+                      {activeTotalsBreakdown.otherChargesDescription ? ` (${activeTotalsBreakdown.otherChargesDescription})` : ''}:
+                    </span>
                     <span className="font-mono font-semibold text-heading">
                       {formatCurrency(activeTotalsBreakdown.otherCharges || activeRevision?.otherCharges, quotation.currency)}
                     </span>
@@ -1866,11 +1917,63 @@ export default function QuotationViewPage() {
                 {[
                   {
                     label: 'Payment Terms',
-                    raw: activeRevision?.paymentTerms || quotation.paymentTerms || quotation.paymentTermName || activeRevision?.paymentTermName,
+                    raw:
+                      (Array.isArray(activeRevision?.paymentTermNames) && activeRevision.paymentTermNames.length > 0
+                        ? activeRevision.paymentTermNames
+                        : null) ||
+                      activeRevision?.paymentTerms ||
+                      (Array.isArray(quotation.paymentTermNames) && quotation.paymentTermNames.length > 0
+                        ? quotation.paymentTermNames
+                        : null) ||
+                      quotation.paymentTerms ||
+                      quotation.paymentTermName ||
+                      activeRevision?.paymentTermName ||
+                      (() => {
+                        const ids = activeRevision?.paymentTermIds?.length
+                          ? activeRevision.paymentTermIds
+                          : quotation.paymentTermIds;
+                        if (!Array.isArray(ids) || ids.length === 0) return null;
+                        return ids
+                          .map((tid) => {
+                            const found = masterPaymentTerms.find(
+                              (t) => String(t.id ?? t.paymentTermId) === String(tid)
+                            );
+                            if (!found) return null;
+                            const code = found.termCode?.trim();
+                            const name = found.termName?.trim();
+                            return code && name ? `${code} — ${name}` : (name || code || null);
+                          })
+                          .filter(Boolean);
+                      })(),
                   },
                   {
                     label: 'Delivery Terms',
-                    raw: activeRevision?.deliveryTerms || quotation.deliveryTerms,
+                    raw:
+                      activeRevision?.deliveryTerms ||
+                      (Array.isArray(activeRevision?.deliveryTermNames) && activeRevision.deliveryTermNames.length > 0
+                        ? activeRevision.deliveryTermNames
+                        : null) ||
+                      quotation.deliveryTerms ||
+                      (Array.isArray(quotation.deliveryTermNames) && quotation.deliveryTermNames.length > 0
+                        ? quotation.deliveryTermNames
+                        : null) ||
+                      (() => {
+                        const ids = activeRevision?.deliveryTermIds?.length
+                          ? activeRevision.deliveryTermIds
+                          : quotation.deliveryTermIds;
+                        if (!Array.isArray(ids) || ids.length === 0) return null;
+                        return ids
+                          .map((tid) => {
+                            const found = masterDeliveryTerms.find(
+                              (t) => String(t.id ?? t.deliveryTermId) === String(tid)
+                            );
+                            if (!found) return null;
+                            const code = found.termCode?.trim();
+                            const name = found.termName?.trim();
+                            return code && name ? `${code} — ${name}` : (name || code || null);
+                          })
+                          .filter(Boolean);
+                      })(),
                   },
                 ].map((section) => {
                   const raw = section.raw;
