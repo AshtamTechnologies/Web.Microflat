@@ -40,6 +40,8 @@ import {
   TableActions,
 } from '../../components/ui';
 import { useSalesOrdersContext } from '../../context/SalesOrdersContext';
+import { usePaymentTermsContext } from '../../context/PaymentTermsContext';
+import { useDeliveryTermsContext } from '../../context/DeliveryTermsContext';
 import {
   formatCurrency,
   getOrderStatusBadgeVariant,
@@ -79,6 +81,13 @@ export default function SalesOrderViewPage() {
     downloadSalesOrderDocument,
     deleteSalesOrderDocument,
   } = useSalesOrdersContext();
+  const { paymentTerms: masterPaymentTerms = [], ensurePaymentTermsLoaded } = usePaymentTermsContext?.() || {};
+  const { deliveryTerms: masterDeliveryTerms = [], ensureDeliveryTermsLoaded } = useDeliveryTermsContext?.() || {};
+
+  useEffect(() => {
+    ensurePaymentTermsLoaded?.();
+    ensureDeliveryTermsLoaded?.();
+  }, [ensurePaymentTermsLoaded, ensureDeliveryTermsLoaded]);
 
   const [orderDetail, setOrderDetail] = useState(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
@@ -598,9 +607,17 @@ export default function SalesOrderViewPage() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {(order.lineItems || []).map((item, idx) => {
+                    const discPct = Number(item.discountPercent) || 0;
                     const lineAmount = item.quantity != null && item.rate != null
-                      ? Number(item.quantity) * Number(item.rate) + (Number(item.otherCharges) || 0)
+                      ? Number(item.quantity) * Number(item.rate) * (1 - discPct / 100) + (Number(item.otherCharges) || 0)
                       : item.lineAmount ?? null;
+                    const stdGradeText = [
+                      item.standardCode || item.standards,
+                      item.gradeCode || item.grade,
+                    ].filter(Boolean).join(' · ');
+                    const sizeText = item.isCustomSize && item.customSize
+                      ? `Custom: ${item.customSize}`
+                      : item.variantName;
                     return (
                       <tr key={item.id || idx} className="hover:bg-surface/40 transition-colors">
                         <Td className="text-center font-mono text-xs text-text-muted">
@@ -608,12 +625,28 @@ export default function SalesOrderViewPage() {
                         </Td>
                         <Td className="text-xs">
                           <div className="font-bold text-heading">{item.productName}</div>
-                          <div className="font-mono text-2xs text-primary font-medium">
-                            {[item.itemCode, item.variantName].filter(Boolean).join(' · ') || '—'}
+                          <div className="font-mono text-2xs text-primary font-medium flex items-center gap-1.5 flex-wrap">
+                            <span>
+                              {[
+                                item.itemCode,
+                                sizeText,
+                                item.hsnCode ? `HSN: ${item.hsnCode}` : null,
+                              ].filter(Boolean).join(' · ') || '—'}
+                            </span>
+                            {stdGradeText && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-3xs font-medium bg-surface/80 border border-border/80 text-text-muted">
+                                {stdGradeText}
+                              </span>
+                            )}
                           </div>
-                          {item.technicalDetails && (
-                            <div className="text-3xs text-text-muted truncate max-w-sm">
-                              {item.technicalDetails}
+                          {item.accessoryName && item.accessoryRate !== null && item.accessoryRate !== undefined && (
+                            <div className="text-3xs text-text-muted mt-0.5">
+                              Accessory: <span className="font-medium text-heading">{item.accessoryName}</span> ({formatCurrency(item.accessoryRate, order.currency)}/ea)
+                            </div>
+                          )}
+                          {(item.description || item.technicalDetails) && (
+                            <div className="text-3xs text-text-muted whitespace-pre-line max-w-md mt-0.5">
+                              {item.description || item.technicalDetails}
                             </div>
                           )}
                         </Td>
@@ -621,7 +654,12 @@ export default function SalesOrderViewPage() {
                           {item.quantity ?? '—'}
                         </Td>
                         <Td className="text-right font-mono text-xs text-heading">
-                          {formatCurrency(item.rate, order.currency)}
+                          <div>{formatCurrency(item.rate, order.currency)}</div>
+                          {discPct > 0 && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-3xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                              -{discPct}% disc
+                            </span>
+                          )}
                         </Td>
                         <Td className="text-right font-mono text-xs text-text-muted">
                           {Number(item.otherCharges) > 0
@@ -651,6 +689,25 @@ export default function SalesOrderViewPage() {
                     {formatCurrency(order.subtotal, order.currency)}
                   </span>
                 </div>
+                {Number(order.packingCharges) > 0 && (
+                  <div className="flex justify-between text-text-muted">
+                    <span>Packing Charges</span>
+                    <span className="font-mono font-semibold text-heading">
+                      {formatCurrency(order.packingCharges, order.currency)}
+                    </span>
+                  </div>
+                )}
+                {Number(order.freightCharges) > 0 && (
+                  <div className="flex justify-between text-text-muted">
+                    <span>
+                      Freight Charges
+                      {order.freightText ? ` (${order.freightText})` : ''}
+                    </span>
+                    <span className="font-mono font-semibold text-heading">
+                      {formatCurrency(order.freightCharges, order.currency)}
+                    </span>
+                  </div>
+                )}
                 {Number(order.otherCharges) > 0 && (
                   <div className="flex justify-between text-text-muted">
                     <span>
@@ -664,40 +721,66 @@ export default function SalesOrderViewPage() {
                     </span>
                   </div>
                 )}
-                {Array.isArray(order.taxes) && order.taxes.length > 0 ? (
-                  order.taxes.map((t, idx) => (
-                    <div key={t.id || idx} className="flex justify-between text-text-muted">
-                      <span>{t.taxName}{t.taxPercent !== undefined && t.taxPercent !== null ? ` (${t.taxPercent}%)` : ''}</span>
-                      <span className="font-mono">
-                        {formatCurrency(t.taxAmount, order.currency)}
-                      </span>
-                    </div>
-                  ))
-                ) : order.taxTreatment === 'INTRA_STATE' ? (
-                  <>
-                    <div className="flex justify-between text-text-muted">
-                      <span>CGST</span>
-                      <span className="font-mono">
-                        {formatCurrency(order.cgst, order.currency)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-text-muted">
-                      <span>SGST</span>
-                      <span className="font-mono">
-                        {formatCurrency(order.sgst, order.currency)}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex justify-between text-text-muted">
-                    <span>
-                      {order.taxTreatment === 'INTER_STATE' || order.totalTax > 0 ? 'IGST' : 'Tax (0%)'}
-                    </span>
-                    <span className="font-mono">
-                      {formatCurrency(order.totalTax, order.currency)}
-                    </span>
-                  </div>
-                )}
+                {(() => {
+                  const lineTaxAmount = Number(
+                    order.lineTaxAmount ??
+                      (order.lineItems || []).reduce((acc, it) => acc + (Number(it.taxAmount) || 0), 0)
+                  );
+                  return (
+                    <>
+                      {lineTaxAmount > 0 && (
+                        <div className="flex justify-between text-text-muted text-2xs py-1 px-2.5 bg-surface/50 rounded border border-border/50">
+                          <span>Product Line Taxes:</span>
+                          <span className="font-mono font-medium text-heading">
+                            {formatCurrency(lineTaxAmount, order.currency)}
+                          </span>
+                        </div>
+                      )}
+                      {Array.isArray(order.taxes) && order.taxes.length > 0 ? (
+                        <div className="space-y-1.5 py-1.5 px-2.5 bg-surface/60 rounded-lg border border-border/60">
+                          {order.taxes.map((t, idx) => (
+                            <div key={t.id || idx} className="flex justify-between items-center text-text-muted text-2xs">
+                              <span>{t.taxName}{t.taxPercent !== undefined && t.taxPercent !== null ? ` (${t.taxPercent}%)` : ''}:</span>
+                              <span className="font-mono font-medium text-heading">
+                                {formatCurrency(t.taxAmount, order.currency)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : order.taxTreatment === 'INTRA_STATE' ? (
+                        <>
+                          <div className="flex justify-between text-text-muted">
+                            <span>CGST</span>
+                            <span className="font-mono">
+                              {formatCurrency(order.cgst, order.currency)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-text-muted">
+                            <span>SGST</span>
+                            <span className="font-mono">
+                              {formatCurrency(order.sgst, order.currency)}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex justify-between text-text-muted">
+                          <span>
+                            {order.taxTreatment === 'INTER_STATE' || order.totalTax > 0 ? 'IGST' : 'Tax (0%)'}
+                          </span>
+                          <span className="font-mono">
+                            {formatCurrency(order.totalTax, order.currency)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-text-muted pt-1">
+                        <span>Total Tax:</span>
+                        <span className="font-mono font-semibold text-heading">
+                          {formatCurrency(order.totalTax, order.currency)}
+                        </span>
+                      </div>
+                    </>
+                  );
+                })()}
                 <div className="pt-2 border-t border-border flex justify-between items-center text-sm font-bold text-heading">
                   <span>Grand Total</span>
                   <span className="font-mono text-primary">
@@ -709,53 +792,98 @@ export default function SalesOrderViewPage() {
           </Card>
 
           <Card title="Commercial & Delivery Terms">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <DetailField label="Payment Terms">
-                {order.paymentTerms && (Array.isArray(order.paymentTerms) ? order.paymentTerms.length > 0 : Boolean(order.paymentTerms)) ? (
-                  isHtmlMarkup(order.paymentTerms) ? (
-                    <FormattedHtmlBlock content={order.paymentTerms} className="mt-1" />
-                  ) : (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {(Array.isArray(order.paymentTerms)
-                        ? order.paymentTerms
-                        : typeof order.paymentTerms === 'string'
-                          ? (order.paymentTerms.includes(',') ? order.paymentTerms.split(',').map((t) => t.trim()).filter(Boolean) : [order.paymentTerms.trim()])
-                          : [order.paymentTerms]
-                      ).filter((t) => t && !isHtmlMarkup(t)).map((t, idx) => (
-                        <Badge key={idx} variant="neutral" size="xs">
-                          {t && typeof t === 'object' ? (t.termCode || t.termName || t.name || JSON.stringify(t)) : String(t || '—')}
-                        </Badge>
-                      ))}
-                    </div>
-                  )
-                ) : (
-                  <span>—</span>
-                )}
-              </DetailField>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {(() => {
+                const resolvedPaymentTerms =
+                  (order.paymentTerms && (Array.isArray(order.paymentTerms) ? order.paymentTerms.length > 0 : Boolean(order.paymentTerms))
+                    ? order.paymentTerms
+                    : null) ||
+                  (Array.isArray(order.paymentTermIds) && order.paymentTermIds.length > 0
+                    ? order.paymentTermIds
+                        .map((tid) => {
+                          const found = masterPaymentTerms.find(
+                            (t) => String(t.id ?? t.paymentTermId) === String(tid)
+                          );
+                          if (!found) return null;
+                          const code = found.termCode?.trim();
+                          const name = found.termName?.trim();
+                          return code && name ? `${code} — ${name}` : (name || code || null);
+                        })
+                        .filter(Boolean)
+                    : null);
 
-              <DetailField label="Delivery Terms">
-                {order.deliveryTerms && (Array.isArray(order.deliveryTerms) ? order.deliveryTerms.length > 0 : Boolean(order.deliveryTerms)) ? (
-                  isHtmlMarkup(order.deliveryTerms) ? (
-                    <FormattedHtmlBlock content={order.deliveryTerms} className="mt-1" />
-                  ) : (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {(Array.isArray(order.deliveryTerms)
-                        ? order.deliveryTerms
-                        : typeof order.deliveryTerms === 'string'
-                          ? (order.deliveryTerms.includes(',') ? order.deliveryTerms.split(',').map((t) => t.trim()).filter(Boolean) : [order.deliveryTerms.trim()])
-                          : [order.deliveryTerms]
-                      ).filter((t) => t && !isHtmlMarkup(t)).map((t, idx) => (
-                        <Badge key={idx} variant="neutral" size="xs">
-                          {t && typeof t === 'object' ? (t.termCode || t.termName || t.name || JSON.stringify(t)) : String(t || '—')}
-                        </Badge>
-                      ))}
-                    </div>
-                  )
-                ) : (
-                  <span>—</span>
-                )}
-              </DetailField>
+                return (
+                  <DetailField label="Payment Terms">
+                    {resolvedPaymentTerms && (Array.isArray(resolvedPaymentTerms) ? resolvedPaymentTerms.length > 0 : Boolean(resolvedPaymentTerms)) ? (
+                      isHtmlMarkup(resolvedPaymentTerms) ? (
+                        <FormattedHtmlBlock content={resolvedPaymentTerms} className="mt-1" />
+                      ) : (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {(Array.isArray(resolvedPaymentTerms)
+                            ? resolvedPaymentTerms
+                            : typeof resolvedPaymentTerms === 'string'
+                              ? (resolvedPaymentTerms.includes(',') ? resolvedPaymentTerms.split(',').map((t) => t.trim()).filter(Boolean) : [resolvedPaymentTerms.trim()])
+                              : [resolvedPaymentTerms]
+                          ).filter((t) => t && !isHtmlMarkup(t)).map((t, idx) => (
+                            <Badge key={idx} variant="neutral" size="xs">
+                              {t && typeof t === 'object' ? (t.termCode || t.termName || t.name || JSON.stringify(t)) : String(t || '—')}
+                            </Badge>
+                          ))}
+                        </div>
+                      )
+                    ) : (
+                      <span>—</span>
+                    )}
+                  </DetailField>
+                );
+              })()}
 
+              {(() => {
+                const resolvedDeliveryTerms =
+                  (order.deliveryTerms && (Array.isArray(order.deliveryTerms) ? order.deliveryTerms.length > 0 : Boolean(order.deliveryTerms))
+                    ? order.deliveryTerms
+                    : null) ||
+                  (Array.isArray(order.deliveryTermIds) && order.deliveryTermIds.length > 0
+                    ? order.deliveryTermIds
+                        .map((tid) => {
+                          const found = masterDeliveryTerms.find(
+                            (t) => String(t.id ?? t.deliveryTermId) === String(tid)
+                          );
+                          if (!found) return null;
+                          const code = found.termCode?.trim();
+                          const name = found.termName?.trim();
+                          return code && name ? `${code} — ${name}` : (name || code || null);
+                        })
+                        .filter(Boolean)
+                    : null);
+
+                return (
+                  <DetailField label="Delivery Terms">
+                    {resolvedDeliveryTerms && (Array.isArray(resolvedDeliveryTerms) ? resolvedDeliveryTerms.length > 0 : Boolean(resolvedDeliveryTerms)) ? (
+                      isHtmlMarkup(resolvedDeliveryTerms) ? (
+                        <FormattedHtmlBlock content={resolvedDeliveryTerms} className="mt-1" />
+                      ) : (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {(Array.isArray(resolvedDeliveryTerms)
+                            ? resolvedDeliveryTerms
+                            : typeof resolvedDeliveryTerms === 'string'
+                              ? (resolvedDeliveryTerms.includes(',') ? resolvedDeliveryTerms.split(',').map((t) => t.trim()).filter(Boolean) : [resolvedDeliveryTerms.trim()])
+                              : [resolvedDeliveryTerms]
+                          ).filter((t) => t && !isHtmlMarkup(t)).map((t, idx) => (
+                            <Badge key={idx} variant="neutral" size="xs">
+                              {t && typeof t === 'object' ? (t.termCode || t.termName || t.name || JSON.stringify(t)) : String(t || '—')}
+                            </Badge>
+                          ))}
+                        </div>
+                      )
+                    ) : (
+                      <span>—</span>
+                    )}
+                  </DetailField>
+                );
+              })()}
+
+              <DetailField label="Dispatch Mode" value={order.dispatchMode || '—'} />
               <DetailField label="Currency" value={order.currency || '—'} />
               <DetailField
                 label="Tax Treatment"

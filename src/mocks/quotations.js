@@ -85,15 +85,23 @@ export const DELIVERY_TERMS_OPTIONS = [
   { value: 'Transit Insurance at Buyer Cost', label: 'Transit Insurance at Buyer Cost' },
 ];
 
-export function calculateQuotationTotals(items = [], taxTreatment = 'INTRA_STATE', selectedTaxes = [], otherCharges = 0) {
+export function calculateQuotationTotals(
+  items = [],
+  taxTreatment = 'INTRA_STATE',
+  selectedTaxes = [],
+  otherCharges = 0,
+  packingCharges = 0,
+  freightCharges = 0
+) {
   let subtotal = 0;
   let lineTaxAmount = 0;
 
   const calculatedItems = (items || []).map((item) => {
     const qty = Number(item.quantity) || 0;
     const rate = Number(item.rate) || 0;
+    const discountPercent = Number(item.discountPercent) || 0;
     const itemOtherCharges = Number(item.otherCharges) || 0;
-    const lineAmount = (qty * rate) + itemOtherCharges;
+    const lineAmount = (qty * rate * (1 - discountPercent / 100)) + itemOtherCharges;
     const taxRate = Number(item.taxPercent !== undefined ? item.taxPercent : 0);
     const lineTax = (lineAmount * taxRate) / 100;
 
@@ -104,6 +112,7 @@ export function calculateQuotationTotals(items = [], taxTreatment = 'INTRA_STATE
       ...item,
       quantity: qty,
       rate,
+      discountPercent,
       otherCharges: itemOtherCharges,
       taxPercent: taxRate,
       lineAmount,
@@ -112,7 +121,9 @@ export function calculateQuotationTotals(items = [], taxTreatment = 'INTRA_STATE
   });
 
   const headerOtherCharges = Number(otherCharges) || 0;
-  const taxableAmount = subtotal + headerOtherCharges;
+  const packing = Number(packingCharges) || 0;
+  const freight = Number(freightCharges) || 0;
+  const taxableAmount = subtotal + packing + freight + headerOtherCharges;
 
   let totalTax = 0;
   let cgst = 0;
@@ -259,6 +270,8 @@ export function calculateQuotationTotals(items = [], taxTreatment = 'INTRA_STATE
   return {
     calculatedItems,
     subtotal,
+    packingCharges: packing,
+    freightCharges: freight,
     otherCharges: headerOtherCharges,
     taxableAmount,
     lineTaxAmount,
