@@ -21,7 +21,11 @@ export function quotationLineItemFromApi(dto = {}) {
   if (!dto) return null;
   const quantity = Number(dto.quantity) || 0;
   const rate = Number(dto.rate) || 0;
-  const amount = Number(dto.amount) || quantity * rate;
+  const discountPercent =
+    dto.discountPercent !== undefined && dto.discountPercent !== null && dto.discountPercent !== ''
+      ? Number(dto.discountPercent)
+      : null;
+  const amount = Number(dto.amount) || quantity * rate * (1 - (discountPercent || 0) / 100);
   const otherCharges = Number(dto.otherCharges ?? dto.lineCharges) || 0;
   const taxAmount = Number(dto.taxAmount) || 0;
   const lineTotal = Number(dto.lineTotal) || amount + otherCharges + taxAmount;
@@ -61,6 +65,7 @@ export function quotationLineItemFromApi(dto = {}) {
     uom: dto.uom || dto.unit || 'Nos',
     quantity,
     rate,
+    discountPercent,
     amount,
     otherCharges,
     lineCharges: otherCharges,
@@ -337,6 +342,9 @@ export function quotationDetailFromApi(dto = {}) {
   const rawDocs = latestRev.documents || dto.documents || [];
   const documents = rawDocs.map(quotationDocumentFromApi).filter(Boolean);
 
+  const joinNames = (names) => (Array.isArray(names) && names.length > 0 ? names.filter(Boolean).join(', ') : '');
+  const numOrNull = (v) => (v === null || v === undefined || v === '' ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
+
   // Normalize historical revisions list (ensure latest revision holds the line items)
   const revisions = Array.isArray(dto.revisions) && dto.revisions.length > 0
     ? dto.revisions.map((rev, revIdx) => {
@@ -350,6 +358,32 @@ export function quotationDetailFromApi(dto = {}) {
       const revTotalTax = Number(rev.taxAmount) || (isLatest ? totalTax : 0);
       const revGrandTotal = Number(rev.totalAmount ?? rev.grandTotal) || (isLatest ? grandTotal : 0);
 
+      const revPaymentTermIds = Array.isArray(rev.paymentTermIds)
+        ? rev.paymentTermIds.map(Number).filter(Boolean)
+        : (isLatest && Array.isArray(dto.paymentTermIds || latestRev.paymentTermIds)
+            ? (dto.paymentTermIds || latestRev.paymentTermIds).map(Number).filter(Boolean)
+            : (rev.paymentTermId ?? (isLatest ? (dto.paymentTermId ?? latestRev.paymentTermId) : null)
+                ? [Number(rev.paymentTermId ?? (isLatest ? (dto.paymentTermId ?? latestRev.paymentTermId) : null))]
+                : []));
+      const revPaymentTermNames = Array.isArray(rev.paymentTermNames) && rev.paymentTermNames.length > 0
+        ? rev.paymentTermNames
+        : (isLatest && Array.isArray(dto.paymentTermNames || latestRev.paymentTermNames)
+            ? (dto.paymentTermNames || latestRev.paymentTermNames)
+            : []);
+
+      const revDeliveryTermIds = Array.isArray(rev.deliveryTermIds)
+        ? rev.deliveryTermIds.map(Number).filter(Boolean)
+        : (isLatest && Array.isArray(dto.deliveryTermIds || latestRev.deliveryTermIds)
+            ? (dto.deliveryTermIds || latestRev.deliveryTermIds).map(Number).filter(Boolean)
+            : (rev.deliveryTermId ?? (isLatest ? (dto.deliveryTermId ?? latestRev.deliveryTermId) : null)
+                ? [Number(rev.deliveryTermId ?? (isLatest ? (dto.deliveryTermId ?? latestRev.deliveryTermId) : null))]
+                : []));
+      const revDeliveryTermNames = Array.isArray(rev.deliveryTermNames) && rev.deliveryTermNames.length > 0
+        ? rev.deliveryTermNames
+        : (isLatest && Array.isArray(dto.deliveryTermNames || latestRev.deliveryTermNames)
+            ? (dto.deliveryTermNames || latestRev.deliveryTermNames)
+            : []);
+
       return {
         id: rev.id,
         revisionId: rev.id,
@@ -359,12 +393,30 @@ export function quotationDetailFromApi(dto = {}) {
         status: rev.quotationStatus || rev.status || (isLatest ? initialStatus : 'Draft'),
         subtotal: revSubtotal,
         totalTax: revTotalTax,
+        lineTaxAmount: numOrNull(rev.lineTaxAmount ?? (isLatest ? (dto.lineTaxAmount ?? latestRev.lineTaxAmount) : null)),
         grandTotal: revGrandTotal,
+        packingCharges: numOrNull(rev.packingCharges ?? (isLatest ? (dto.packingCharges ?? latestRev.packingCharges) : null)),
+        freightCharges: numOrNull(rev.freightCharges ?? (isLatest ? (dto.freightCharges ?? latestRev.freightCharges) : null)),
+        freightText: rev.freightText || (isLatest ? (dto.freightText || latestRev.freightText || '') : ''),
+        otherCharges: Number(rev.otherCharges ?? (isLatest ? otherCharges : 0)) || 0,
+        otherChargesDescription: rev.otherChargesDescription || (isLatest ? (dto.otherChargesDescription || latestRev.otherChargesDescription || '') : ''),
         currency: rev.currencyCode || rev.currency || dto.currencyCode || latestRev.currencyCode || 'INR',
-        paymentTermId: rev.paymentTermId ?? dto.paymentTermId ?? latestRev.paymentTermId ?? null,
-        paymentTerms: rev.paymentTerms || rev.paymentTermName || dto.paymentTerms || latestRev.paymentTerms || dto.paymentTermName || latestRev.paymentTermName || '',
-        deliveryTermId: rev.deliveryTermId ?? dto.deliveryTermId ?? latestRev.deliveryTermId ?? null,
-        deliveryTerms: rev.deliveryTerms || dto.deliveryTerms || latestRev.deliveryTerms || '',
+        paymentTermIds: revPaymentTermIds,
+        paymentTermNames: revPaymentTermNames,
+        paymentTermId: rev.paymentTermId ?? (isLatest ? (dto.paymentTermId ?? latestRev.paymentTermId) : null) ?? revPaymentTermIds[0] ?? null,
+        paymentTerms:
+          joinNames(revPaymentTermNames) ||
+          rev.paymentTerms ||
+          rev.paymentTermName ||
+          (isLatest ? (dto.paymentTerms || latestRev.paymentTerms || dto.paymentTermName || latestRev.paymentTermName || '') : ''),
+        deliveryTermIds: revDeliveryTermIds,
+        deliveryTermNames: revDeliveryTermNames,
+        deliveryTermId: rev.deliveryTermId ?? (isLatest ? (dto.deliveryTermId ?? latestRev.deliveryTermId) : null) ?? revDeliveryTermIds[0] ?? null,
+        deliveryTerms:
+          rev.deliveryTerms ||
+          joinNames(revDeliveryTermNames) ||
+          rev.deliveryTermName ||
+          (isLatest ? (dto.deliveryTerms || latestRev.deliveryTerms || dto.deliveryTermName || latestRev.deliveryTermName || '') : ''),
         taxes: Array.isArray(revTaxes) ? revTaxes.map(quotationTaxFromApi).filter(Boolean) : [],
         items: Array.isArray(revLines) ? revLines.map(quotationLineItemFromApi).filter(Boolean) : [],
       };
@@ -378,12 +430,42 @@ export function quotationDetailFromApi(dto = {}) {
       status: initialStatus,
       subtotal,
       totalTax,
+      lineTaxAmount: numOrNull(dto.lineTaxAmount ?? latestRev.lineTaxAmount),
       grandTotal,
+      packingCharges: numOrNull(dto.packingCharges ?? latestRev.packingCharges),
+      freightCharges: numOrNull(dto.freightCharges ?? latestRev.freightCharges),
+      freightText: dto.freightText || latestRev.freightText || '',
+      otherCharges,
+      otherChargesDescription: dto.otherChargesDescription || latestRev.otherChargesDescription || '',
       currency: dto.currencyCode || latestRev.currencyCode || 'INR',
+      paymentTermIds: Array.isArray(dto.paymentTermIds || latestRev.paymentTermIds)
+        ? (dto.paymentTermIds || latestRev.paymentTermIds).map(Number).filter(Boolean)
+        : (dto.paymentTermId || latestRev.paymentTermId ? [Number(dto.paymentTermId || latestRev.paymentTermId)] : []),
+      paymentTermNames: Array.isArray(dto.paymentTermNames) && dto.paymentTermNames.length > 0
+        ? dto.paymentTermNames
+        : (Array.isArray(latestRev.paymentTermNames) ? latestRev.paymentTermNames : []),
       paymentTermId: dto.paymentTermId || latestRev.paymentTermId || null,
-      paymentTerms: dto.paymentTerms || latestRev.paymentTerms || dto.paymentTermName || latestRev.paymentTermName || '',
+      paymentTerms:
+        joinNames(dto.paymentTermNames) ||
+        joinNames(latestRev.paymentTermNames) ||
+        dto.paymentTerms ||
+        latestRev.paymentTerms ||
+        dto.paymentTermName ||
+        latestRev.paymentTermName ||
+        '',
+      deliveryTermIds: Array.isArray(dto.deliveryTermIds || latestRev.deliveryTermIds)
+        ? (dto.deliveryTermIds || latestRev.deliveryTermIds).map(Number).filter(Boolean)
+        : (dto.deliveryTermId || latestRev.deliveryTermId ? [Number(dto.deliveryTermId || latestRev.deliveryTermId)] : []),
+      deliveryTermNames: Array.isArray(dto.deliveryTermNames) && dto.deliveryTermNames.length > 0
+        ? dto.deliveryTermNames
+        : (Array.isArray(latestRev.deliveryTermNames) ? latestRev.deliveryTermNames : []),
       deliveryTermId: dto.deliveryTermId || latestRev.deliveryTermId || null,
-      deliveryTerms: dto.deliveryTerms || latestRev.deliveryTerms || '',
+      deliveryTerms:
+        dto.deliveryTerms ||
+        latestRev.deliveryTerms ||
+        joinNames(dto.deliveryTermNames) ||
+        joinNames(latestRev.deliveryTermNames) ||
+        '',
       items,
     }];
 
@@ -417,16 +499,64 @@ export function quotationDetailFromApi(dto = {}) {
     contactPerson,
     contactEmail,
     contactPhone,
+    paymentTermIds: Array.isArray(dto.paymentTermIds)
+      ? dto.paymentTermIds.map(Number).filter(Boolean)
+      : Array.isArray(latestRev.paymentTermIds)
+        ? latestRev.paymentTermIds.map(Number).filter(Boolean)
+        : (dto.paymentTermId || latestRev.paymentTermId
+            ? [Number(dto.paymentTermId || latestRev.paymentTermId)]
+            : []),
+    paymentTermNames: Array.isArray(dto.paymentTermNames) && dto.paymentTermNames.length > 0
+      ? dto.paymentTermNames
+      : (Array.isArray(latestRev.paymentTermNames) ? latestRev.paymentTermNames : []),
     paymentTermId: dto.paymentTermId || latestRev.paymentTermId || null,
     paymentTermName: dto.paymentTermName || latestRev.paymentTermName || null,
-    paymentTerms: dto.paymentTerms || latestRev.paymentTerms || latestRev.paymentTermName || dto.paymentTermName || '',
+    paymentTerms:
+      joinNames(dto.paymentTermNames) ||
+      joinNames(latestRev.paymentTermNames) ||
+      dto.paymentTerms ||
+      latestRev.paymentTerms ||
+      latestRev.paymentTermName ||
+      dto.paymentTermName ||
+      '',
+    deliveryTermIds: Array.isArray(dto.deliveryTermIds)
+      ? dto.deliveryTermIds.map(Number).filter(Boolean)
+      : Array.isArray(latestRev.deliveryTermIds)
+        ? latestRev.deliveryTermIds.map(Number).filter(Boolean)
+        : (dto.deliveryTermId || latestRev.deliveryTermId
+            ? [Number(dto.deliveryTermId || latestRev.deliveryTermId)]
+            : []),
+    deliveryTermNames: Array.isArray(dto.deliveryTermNames) && dto.deliveryTermNames.length > 0
+      ? dto.deliveryTermNames
+      : (Array.isArray(latestRev.deliveryTermNames) ? latestRev.deliveryTermNames : []),
     deliveryTermId: dto.deliveryTermId || latestRev.deliveryTermId || null,
     deliveryTermName: dto.deliveryTermName || latestRev.deliveryTermName || null,
-    deliveryTerms: dto.deliveryTerms || latestRev.deliveryTerms || latestRev.deliveryTermName || dto.deliveryTermName || '',
+    deliveryTerms:
+      dto.deliveryTerms ||
+      latestRev.deliveryTerms ||
+      joinNames(dto.deliveryTermNames) ||
+      joinNames(latestRev.deliveryTermNames) ||
+      latestRev.deliveryTermName ||
+      dto.deliveryTermName ||
+      '',
+    dispatchMode: dto.dispatchMode || latestRev.dispatchMode || '',
     currency: dto.currencyCode || latestRev.currencyCode || 'INR',
     currencyId: dto.currencyId || latestRev.currencyId,
     validUntil: dto.validUntil ? String(dto.validUntil).slice(0, 10) : (latestRev.validUntil ? String(latestRev.validUntil).slice(0, 10) : ''),
     termsAndConditions: dto.termsAndConditions || latestRev.termsAndConditions || '',
+    packingCharges:
+      dto.packingCharges !== undefined && dto.packingCharges !== null && dto.packingCharges !== ''
+        ? Number(dto.packingCharges)
+        : (latestRev.packingCharges !== undefined && latestRev.packingCharges !== null && latestRev.packingCharges !== ''
+            ? Number(latestRev.packingCharges)
+            : null),
+    freightCharges:
+      dto.freightCharges !== undefined && dto.freightCharges !== null && dto.freightCharges !== ''
+        ? Number(dto.freightCharges)
+        : (latestRev.freightCharges !== undefined && latestRev.freightCharges !== null && latestRev.freightCharges !== ''
+            ? Number(latestRev.freightCharges)
+            : null),
+    freightText: dto.freightText || latestRev.freightText || '',
     otherCharges,
     otherChargesDescription: dto.otherChargesDescription || latestRev.otherChargesDescription || '',
     status: resolvedStatus,
@@ -521,6 +651,7 @@ export function quotationRevisionDetailFromApi(dto = {}) {
     packingCharges: num(dto.packingCharges),
     freightCharges: num(dto.freightCharges),
     freightText: dto.freightText || '',
+    dispatchMode: dto.dispatchMode || base.dispatchMode || '',
   };
   // quotationStatus is quotation-level, not per revision: keep the revision's own status from the list.
   delete out.status;
@@ -569,6 +700,20 @@ function formatDeliveryTerms(value) {
   return null;
 }
 
+function optionalNum(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function normalizeTermIds(ids, fallbackSingleId) {
+  if (Array.isArray(ids)) {
+    return ids.map((id) => cleanId(id)).filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
+  }
+  const single = fallbackSingleId ? cleanId(fallbackSingleId) : null;
+  return typeof single === 'number' && Number.isFinite(single) && single > 0 ? [single] : [];
+}
+
 /**
  * Maps a single frontend line item into the API request shape for create/update.
  */
@@ -596,6 +741,7 @@ function mapLineItemToPayload(item, includeId) {
     accessoryRate: hasAccessoryRate ? Number(item.accessoryRate) : null,
     quantity: Number(item.quantity) || 1,
     rate: Number(item.rate) || 0,
+    discountPercent: optionalNum(item.discountPercent),
     otherCharges: Number(item.otherCharges || item.lineCharges) || 0,
     taxConfigDetailId: item.taxConfigDetailId ? cleanId(item.taxConfigDetailId) : null,
     remarks: item.remarks || null,
@@ -623,13 +769,17 @@ export function buildCreateQuotationPayload(formValues = {}) {
     revisionDate: formValues.revisionDate || new Date().toISOString().slice(0, 10),
     clientAddressId: formValues.clientAddressId ? cleanId(formValues.clientAddressId) : null,
     clientContactId: formValues.clientContactId ? cleanId(formValues.clientContactId) : null,
-    paymentTermId: formValues.paymentTermId ? cleanId(formValues.paymentTermId) : null,
-    deliveryTermId: formValues.deliveryTermId ? cleanId(formValues.deliveryTermId) : null,
+    paymentTermIds: normalizeTermIds(formValues.paymentTermIds, formValues.paymentTermId),
+    deliveryTermIds: normalizeTermIds(formValues.deliveryTermIds, formValues.deliveryTermId),
     currencyId: formValues.currencyId ? cleanId(formValues.currencyId) : null,
     validUntil: formValues.validUntil || null,
     paymentTerms: formatPaymentTerms(formValues.paymentTerms),
     deliveryTerms: formatDeliveryTerms(formValues.deliveryTerms),
+    dispatchMode: formValues.dispatchMode ? String(formValues.dispatchMode).trim() : null,
     termsAndConditions: formValues.termsAndConditions || '',
+    packingCharges: optionalNum(formValues.packingCharges),
+    freightCharges: optionalNum(formValues.freightCharges),
+    freightText: formValues.freightText ? String(formValues.freightText).trim() : null,
     otherCharges: Number(formValues.otherCharges) || 0,
     otherChargesDescription: formValues.otherChargesDescription || '',
     lineItems,
@@ -655,13 +805,17 @@ export function buildUpdateQuotationPayload(formValues = {}) {
     revisionDate: formValues.revisionDate || new Date().toISOString().slice(0, 10),
     clientAddressId: formValues.clientAddressId ? cleanId(formValues.clientAddressId) : null,
     clientContactId: formValues.clientContactId ? cleanId(formValues.clientContactId) : null,
-    paymentTermId: formValues.paymentTermId ? cleanId(formValues.paymentTermId) : null,
-    deliveryTermId: formValues.deliveryTermId ? cleanId(formValues.deliveryTermId) : null,
+    paymentTermIds: normalizeTermIds(formValues.paymentTermIds, formValues.paymentTermId),
+    deliveryTermIds: normalizeTermIds(formValues.deliveryTermIds, formValues.deliveryTermId),
     currencyId: formValues.currencyId ? cleanId(formValues.currencyId) : null,
     validUntil: formValues.validUntil || null,
     paymentTerms: formatPaymentTerms(formValues.paymentTerms),
     deliveryTerms: formatDeliveryTerms(formValues.deliveryTerms),
+    dispatchMode: formValues.dispatchMode ? String(formValues.dispatchMode).trim() : null,
     termsAndConditions: formValues.termsAndConditions || '',
+    packingCharges: optionalNum(formValues.packingCharges),
+    freightCharges: optionalNum(formValues.freightCharges),
+    freightText: formValues.freightText ? String(formValues.freightText).trim() : null,
     otherCharges: Number(formValues.otherCharges) || 0,
     otherChargesDescription: formValues.otherChargesDescription || '',
     lineItems,

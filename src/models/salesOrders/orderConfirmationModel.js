@@ -56,7 +56,9 @@ export function calculateSalesOrderTotals(
   items = [],
   taxTreatment = '',
   headerOtherCharges = 0,
-  selectedTaxes = []
+  selectedTaxes = [],
+  packingCharges = 0,
+  freightCharges = 0
 ) {
   let subtotal = 0;
   let lineTaxAmount = 0;
@@ -64,8 +66,9 @@ export function calculateSalesOrderTotals(
   const calculatedItems = (items || []).map((item) => {
     const qty = Number(item.quantity) || 0;
     const rate = Number(item.rate) || 0;
+    const discountPercent = Number(item.discountPercent) || 0;
     const itemOtherCharges = Number(item.otherCharges) || 0;
-    const lineAmount = qty * rate + itemOtherCharges;
+    const lineAmount = qty * rate * (1 - discountPercent / 100) + itemOtherCharges;
     const taxRate = Number(item.taxPercent !== undefined && item.taxPercent !== null ? item.taxPercent : 0);
     const lineTax = (lineAmount * taxRate) / 100;
 
@@ -76,6 +79,7 @@ export function calculateSalesOrderTotals(
       ...item,
       quantity: qty,
       rate,
+      discountPercent,
       otherCharges: itemOtherCharges,
       taxPercent: taxRate,
       lineAmount,
@@ -84,6 +88,9 @@ export function calculateSalesOrderTotals(
   });
 
   const extraCharges = Number(headerOtherCharges) || 0;
+  const packing = Number(packingCharges) || 0;
+  const freight = Number(freightCharges) || 0;
+  const taxableAmount = subtotal + packing + freight + extraCharges;
   const extraTax = 0;
 
   let cgst = 0;
@@ -94,7 +101,7 @@ export function calculateSalesOrderTotals(
   if (Array.isArray(selectedTaxes) && selectedTaxes.length > 0) {
     selectedTaxes.forEach((t, idx) => {
       const pct = Number(t.taxPercent || t.percent || 0);
-      const taxAmt = ((subtotal + extraCharges) * pct) / 100;
+      const taxAmt = (taxableAmount * pct) / 100;
       const rawName = t.taxName || t.name || 'Tax';
       const name = rawName.toUpperCase();
       if (name.includes('CGST')) cgst += taxAmt;
@@ -116,14 +123,18 @@ export function calculateSalesOrderTotals(
 
   const totalTax =
     taxesBreakdown.length > 0
-      ? taxesBreakdown.reduce((sum, tx) => sum + tx.amount, 0)
+      ? lineTaxAmount + taxesBreakdown.reduce((sum, tx) => sum + tx.amount, 0)
       : (cgst + sgst + igst || (lineTaxAmount + extraTax));
-  const grandTotal = subtotal + extraCharges + totalTax;
+  const grandTotal = taxableAmount + totalTax;
 
   return {
     subtotal,
     lineItems: calculatedItems,
+    packingCharges: packing,
+    freightCharges: freight,
     headerOtherCharges: extraCharges,
+    taxableAmount,
+    lineTaxAmount,
     cgst,
     sgst,
     igst,
@@ -214,10 +225,25 @@ export function orderConfirmationDetailFromApi(dto) {
     itemCode: item.productCode || '',
     productCode: item.productCode || '',
     productName: item.productName || '',
+    description: item.description || item.specification || '',
+    productVariantId: item.productVariantId ?? item.variantId ?? null,
+    variantId: item.productVariantId ?? item.variantId ?? null,
     variantName: item.variantName || item.productVariantName || item.specification || item.uomName || '',
+    standardId: item.standardId ?? null,
+    standardCode: item.standardCode || item.standards || '',
+    standards: item.standardCode || item.standards || '',
+    gradeId: item.gradeId ?? null,
+    gradeCode: item.gradeCode || item.grade || '',
+    grade: item.gradeCode || item.grade || '',
+    isCustomSize: Boolean(item.isCustomSize),
+    customSize: item.customSize || '',
+    hsnCode: item.hsnCode || '',
+    accessoryName: item.accessoryName || '',
+    accessoryRate: optionalNumber(item.accessoryRate),
     uomName: item.uomName || '',
     quantity: optionalNumber(item.quantity),
     rate: optionalNumber(item.rate),
+    discountPercent: optionalNumber(item.discountPercent),
     amount: optionalNumber(item.amount),
     lineAmount: optionalNumber(item.amount),
     taxConfigDetailId: item.taxConfigDetailId,
@@ -335,22 +361,40 @@ export function orderConfirmationDetailFromApi(dto) {
     clientPoNo: dto.clientPoNo || '',
     clientPoDate: dto.clientPoDate ? String(dto.clientPoDate).slice(0, 10) : '',
     expectedDeliveryDate: dto.expectedDeliveryDate ? String(dto.expectedDeliveryDate).slice(0, 10) : '',
-    paymentTermId: dto.paymentTermId,
-    paymentTerms: dto.paymentTermName || '',
+    paymentTermIds: Array.isArray(dto.paymentTermIds)
+      ? dto.paymentTermIds.map(Number).filter(Boolean)
+      : (dto.paymentTermId ? [Number(dto.paymentTermId)] : []),
+    paymentTermId: dto.paymentTermId ?? (Array.isArray(dto.paymentTermIds) && dto.paymentTermIds.length > 0 ? dto.paymentTermIds[0] : null),
+    paymentTerms:
+      Array.isArray(dto.paymentTermNames) && dto.paymentTermNames.length > 0
+        ? dto.paymentTermNames.join(', ')
+        : (dto.paymentTerms || dto.paymentTermName || ''),
     paymentTermName: dto.paymentTermName || '',
     currency: dto.currencyCode || '',
     currencyCode: dto.currencyCode || '',
     currencyId: dto.currencyId,
-    deliveryTerms: dto.deliveryTerms || dto.deliveryTermName || '',
-    deliveryTermId: dto.deliveryTermId,
+    deliveryTermIds: Array.isArray(dto.deliveryTermIds)
+      ? dto.deliveryTermIds.map(Number).filter(Boolean)
+      : (dto.deliveryTermId ? [Number(dto.deliveryTermId)] : []),
+    deliveryTerms:
+      dto.deliveryTerms ||
+      (Array.isArray(dto.deliveryTermNames) && dto.deliveryTermNames.length > 0
+        ? dto.deliveryTermNames.join(', ')
+        : (dto.deliveryTermName || '')),
+    deliveryTermId: dto.deliveryTermId ?? (Array.isArray(dto.deliveryTermIds) && dto.deliveryTermIds.length > 0 ? dto.deliveryTermIds[0] : null),
     deliveryTermName: dto.deliveryTermName || '',
+    dispatchMode: dto.dispatchMode || '',
     termsAndConditions: dto.termsAndConditions || '',
     subtotal,
     subTotal: subtotal,
+    packingCharges: optionalNumber(dto.packingCharges),
+    freightCharges: optionalNumber(dto.freightCharges),
+    freightText: dto.freightText || '',
     otherCharges,
     otherChargesDescription: dto.otherChargesDescription || '',
     totalTax,
     taxAmount: totalTax,
+    lineTaxAmount: optionalNumber(dto.lineTaxAmount),
     taxTreatment,
     cgst,
     sgst,
@@ -374,18 +418,48 @@ export function orderConfirmationDetailFromApi(dto) {
   };
 }
 
+function normalizeIdArray(ids, fallbackSingleId) {
+  if (Array.isArray(ids)) {
+    return ids.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  }
+  const single = Number(fallbackSingleId);
+  return Number.isFinite(single) && single > 0 ? [single] : [];
+}
+
+function mapOrderLineItemToPayload(item, includeId) {
+  const variantId = item.productVariantId ?? item.variantId;
+  const isCustomSize = Boolean(item.isCustomSize);
+  const accessoryName = item.accessoryName ? String(item.accessoryName).trim().slice(0, 200) : null;
+  const accessoryRate = optionalNumber(item.accessoryRate);
+  const discountPercent = optionalNumber(item.discountPercent);
+  return {
+    ...(includeId ? { id: item.id && !isNaN(Number(item.id)) ? Number(item.id) : null } : {}),
+    productId: item.productId ? Number(item.productId) : null,
+    description: item.description
+      ? String(item.description).trim()
+      : (item.specification ? String(item.specification).trim() : null),
+    productVariantId: variantId ? Number(variantId) : null,
+    standardId: item.standardId ? Number(item.standardId) : null,
+    gradeId: item.gradeId ? Number(item.gradeId) : null,
+    isCustomSize,
+    customSize: isCustomSize && item.customSize ? String(item.customSize).trim().slice(0, 200) : null,
+    hsnCode: item.hsnCode ? String(item.hsnCode).trim().slice(0, 20) : null,
+    accessoryName,
+    accessoryRate,
+    quantity: Number(item.quantity),
+    rate: Number(item.rate),
+    discountPercent,
+    taxConfigDetailId: item.taxConfigDetailId ? Number(item.taxConfigDetailId) : null,
+    otherCharges:
+      item.otherCharges !== undefined && item.otherCharges !== null && item.otherCharges !== ''
+        ? Number(item.otherCharges)
+        : null,
+    remarks: item.remarks ? String(item.remarks).trim() : null,
+  };
+}
+
 /**
  * Builds CreateOrderConfirmationRequestDto for POST /api/order-confirmations
- * Rules:
- *   - Direct order (orderSource: true):
- *       quotationId must be null
- *       clientId, clientAddressId are required
- *       currencyId comes from the selected API currency lookup
- *       lineItems is an array (at least 1 line needed to Confirm)
- *   - Quotation order (orderSource: false):
- *       quotationId is mandatory integer
- *       lineItems and taxes must be null (backend auto-copies from quotation latest revision)
- *       currencyId and clientId should not be sent
  * @param {object} form
  * @returns {object}
  */
@@ -405,53 +479,45 @@ export function buildCreateOrderConfirmationPayload(form) {
     (!cleanQuotationId && form.clientId)
   );
 
-  const payload = {
+  const hasLineItems = Array.isArray(form.lineItems) && form.lineItems.length > 0;
+  const hasTaxes = Array.isArray(form.taxes) && form.taxes.length > 0;
+
+  return {
     orderSource: isDirect,
     quotationId: isDirect ? null : cleanQuotationId,
     orderConfirmationDate: form.orderConfirmationDate || null,
+    clientId: form.clientId ? Number(form.clientId) : null,
     clientAddressId: form.clientAddressId ? Number(form.clientAddressId) : null,
     clientContactId: form.clientContactId ? Number(form.clientContactId) : null,
+    currencyId: form.currencyId ? Number(form.currencyId) : null,
     clientPoNo: form.clientPoNo ? String(form.clientPoNo).trim() : null,
     clientPoDate: form.clientPoDate || null,
-    paymentTermId: form.paymentTermId ? Number(form.paymentTermId) : null,
+    paymentTermIds: normalizeIdArray(form.paymentTermIds, form.paymentTermId),
     deliveryTerms: form.deliveryTerms ? String(form.deliveryTerms).trim() : null,
-    deliveryTermId: form.deliveryTermId ? Number(form.deliveryTermId) : null,
+    deliveryTermIds: normalizeIdArray(form.deliveryTermIds, form.deliveryTermId),
+    dispatchMode: form.dispatchMode ? String(form.dispatchMode).trim() : null,
     expectedDeliveryDate: form.expectedDeliveryDate || null,
     termsAndConditions: form.termsAndConditions ? String(form.termsAndConditions).trim() : null,
-    otherCharges: form.otherCharges !== undefined && form.otherCharges !== null ? Number(form.otherCharges) : 0,
+    packingCharges: optionalNumber(form.packingCharges),
+    freightCharges: optionalNumber(form.freightCharges),
+    freightText: form.freightText ? String(form.freightText).trim() : null,
+    otherCharges:
+      form.otherCharges !== undefined && form.otherCharges !== null && form.otherCharges !== ''
+        ? Number(form.otherCharges)
+        : 0,
     otherChargesDescription: form.otherChargesDescription ? String(form.otherChargesDescription).trim() : null,
     remarks: form.remarks ? String(form.remarks).trim() : null,
-  };
-
-  if (isDirect) {
-    payload.clientId = Number(form.clientId);
-    if (form.currencyId) {
-      payload.currencyId = Number(form.currencyId);
-    }
-    payload.lineItems = Array.isArray(form.lineItems) && form.lineItems.length > 0
-      ? form.lineItems.map((item) => ({
-          productId: item.productId ? Number(item.productId) : null,
-          quantity: Number(item.quantity),
-          rate: Number(item.rate),
-          taxConfigDetailId: item.taxConfigDetailId ? Number(item.taxConfigDetailId) : null,
-          otherCharges: item.otherCharges !== undefined && item.otherCharges !== null ? Number(item.otherCharges) : null,
-          remarks: item.remarks ? String(item.remarks).trim() : null,
-        }))
-      : [];
-
-    payload.taxes = Array.isArray(form.taxes) && form.taxes.length > 0
+    lineItems: hasLineItems
+      ? form.lineItems.map((item) => mapOrderLineItemToPayload(item, false))
+      : (isDirect ? [] : null),
+    taxes: hasTaxes
       ? form.taxes
           .filter((t) => t.taxConfigDetailId)
           .map((t) => ({
             taxConfigDetailId: Number(t.taxConfigDetailId),
           }))
-      : null;
-  } else {
-    payload.lineItems = null;
-    payload.taxes = null;
-  }
-
-  return payload;
+      : null,
+  };
 }
 
 /**
@@ -465,29 +531,29 @@ export function buildUpdateOrderConfirmationPayload(form) {
     orderConfirmationDate: form.orderConfirmationDate || null,
     clientAddressId: form.clientAddressId ? Number(form.clientAddressId) : null,
     clientContactId: form.clientContactId ? Number(form.clientContactId) : null,
+    currencyId: form.currencyId ? Number(form.currencyId) : null,
     clientPoNo: form.clientPoNo ? String(form.clientPoNo).trim() : null,
     clientPoDate: form.clientPoDate || null,
-    paymentTermId: form.paymentTermId ? Number(form.paymentTermId) : null,
+    paymentTermIds: normalizeIdArray(form.paymentTermIds, form.paymentTermId),
     deliveryTerms: form.deliveryTerms ? String(form.deliveryTerms).trim() : null,
-    deliveryTermId: form.deliveryTermId ? Number(form.deliveryTermId) : null,
+    deliveryTermIds: normalizeIdArray(form.deliveryTermIds, form.deliveryTermId),
+    dispatchMode: form.dispatchMode ? String(form.dispatchMode).trim() : null,
     expectedDeliveryDate: form.expectedDeliveryDate || null,
     termsAndConditions: form.termsAndConditions ? String(form.termsAndConditions).trim() : null,
-    otherCharges: form.otherCharges !== undefined && form.otherCharges !== null ? Number(form.otherCharges) : 0,
+    packingCharges: optionalNumber(form.packingCharges),
+    freightCharges: optionalNumber(form.freightCharges),
+    freightText: form.freightText ? String(form.freightText).trim() : null,
+    otherCharges:
+      form.otherCharges !== undefined && form.otherCharges !== null && form.otherCharges !== ''
+        ? Number(form.otherCharges)
+        : 0,
     otherChargesDescription: form.otherChargesDescription ? String(form.otherChargesDescription).trim() : null,
     remarks: form.remarks ? String(form.remarks).trim() : null,
   };
 
   // On PUT: if lineItems is passed as an array, send SalesLineRequestDto[]
   if (Array.isArray(form.lineItems)) {
-    payload.lineItems = form.lineItems.map((item) => ({
-      id: item.id && !isNaN(Number(item.id)) ? Number(item.id) : null,
-      productId: item.productId ? Number(item.productId) : null,
-      quantity: Number(item.quantity),
-      rate: Number(item.rate),
-      taxConfigDetailId: item.taxConfigDetailId ? Number(item.taxConfigDetailId) : null,
-      otherCharges: item.otherCharges !== undefined && item.otherCharges !== null ? Number(item.otherCharges) : null,
-      remarks: item.remarks ? String(item.remarks).trim() : null,
-    }));
+    payload.lineItems = form.lineItems.map((item) => mapOrderLineItemToPayload(item, true));
   } else {
     payload.lineItems = null;
   }

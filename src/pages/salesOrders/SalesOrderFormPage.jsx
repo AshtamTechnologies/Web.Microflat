@@ -169,10 +169,22 @@ function buildPrefillFromQuotation(quotation) {
     expectedDeliveryDate: (quotation.poDetails?.expectedDeliveryDate || quotation.expectedDeliveryDate)
       ? String(quotation.poDetails?.expectedDeliveryDate || quotation.expectedDeliveryDate).slice(0, 10)
       : '',
+    paymentTermIds: Array.isArray(quotation.paymentTermIds)
+      ? quotation.paymentTermIds.map(Number).filter(Boolean)
+      : (quotation.paymentTermId || latestRev?.paymentTermId
+          ? [Number(quotation.paymentTermId || latestRev?.paymentTermId)]
+          : []),
     paymentTermId: quotation.paymentTermId || latestRev?.paymentTermId || null,
     paymentTerms: toTermsArray(quotation.paymentTerms || quotation.paymentTermName, []),
+    deliveryTermIds: Array.isArray(quotation.deliveryTermIds)
+      ? quotation.deliveryTermIds.map(Number).filter(Boolean)
+      : (quotation.deliveryTermId || latestRev?.deliveryTermId
+          ? [Number(quotation.deliveryTermId || latestRev?.deliveryTermId)]
+          : []),
     deliveryTermId: quotation.deliveryTermId || latestRev?.deliveryTermId || null,
     deliveryTerms: toTermsArray(quotation.deliveryTerms || quotation.deliveryTermName, []),
+    dispatchMode: quotation.dispatchMode || latestRev?.dispatchMode || '',
+    currencyId: quotation.currencyId || latestRev?.currencyId || null,
     currency: latestRev?.currency || quotation.currency || '',
     taxTreatment: latestRev?.taxTreatment || quotation.taxTreatment || '',
     selectedTaxIds: Array.isArray(latestRev?.taxes || quotation.taxes)
@@ -181,6 +193,11 @@ function buildPrefillFromQuotation(quotation) {
       ? quotation.selectedTaxIds
       : [],
     taxes: latestRev?.taxes || quotation.taxes || [],
+    packingCharges: quotation.packingCharges ?? latestRev?.packingCharges ?? '',
+    freightCharges: quotation.freightCharges ?? latestRev?.freightCharges ?? '',
+    freightText: quotation.freightText || latestRev?.freightText || '',
+    otherCharges: quotation.otherCharges ?? latestRev?.otherCharges ?? 0,
+    otherChargesDescription: quotation.otherChargesDescription || latestRev?.otherChargesDescription || '',
     termsAndConditions: quotation.termsAndConditions || '',
     lineItems: availableItems.map((item) => {
       const desc = item.description || item.specification || '';
@@ -198,11 +215,22 @@ function buildPrefillFromQuotation(quotation) {
         id: item.id ?? null,
         quotationLineItemId: item.id ?? null,
         itemCode: item.itemCode || item.productCode || '',
+        description: desc,
+        productVariantId: item.productVariantId ?? item.variantId ?? null,
+        variantId: item.productVariantId ?? item.variantId ?? '',
         variantName: item.variantName || sizeFromDesc || '',
+        standardId: item.standardId ?? null,
         standards: item.standards || item.standardCode || stdFromDesc,
         standardCode: item.standardCode || item.standards || stdFromDesc,
+        gradeId: item.gradeId ?? null,
         grade: item.grade || item.gradeCode || grdFromDesc,
         gradeCode: item.gradeCode || item.grade || grdFromDesc,
+        isCustomSize: Boolean(item.isCustomSize),
+        customSize: item.customSize || '',
+        hsnCode: item.hsnCode || '',
+        accessoryName: item.accessoryName || '',
+        accessoryRate: item.accessoryRate ?? null,
+        discountPercent: item.discountPercent ?? null,
         otherCharges: item.otherCharges ?? '',
         taxPercent: item.taxPercent == null ? null : Number(item.taxPercent),
       };
@@ -281,6 +309,12 @@ export default function SalesOrderFormPage() {
   const [drawerStandard, setDrawerStandard] = useState('');
   const [drawerGrade, setDrawerGrade] = useState('');
   const [drawerVariant, setDrawerVariant] = useState('');
+  const [drawerIsCustomSize, setDrawerIsCustomSize] = useState(false);
+  const [drawerCustomSize, setDrawerCustomSize] = useState('');
+  const [drawerHsnCode, setDrawerHsnCode] = useState('');
+  const [drawerAccessoryName, setDrawerAccessoryName] = useState('');
+  const [drawerAccessoryRate, setDrawerAccessoryRate] = useState('');
+  const [drawerDiscountPercent, setDrawerDiscountPercent] = useState('');
   const [drawerQty, setDrawerQty] = useState('1');
   const [drawerRate, setDrawerRate] = useState('');
   const [drawerRateSource, setDrawerRateSource] = useState('Manual');
@@ -386,10 +420,17 @@ export default function SalesOrderFormPage() {
             clientPoNo: full.clientPoNo || '',
             clientPoDate: full.clientPoDate || '',
             expectedDeliveryDate: full.expectedDeliveryDate || '',
+            paymentTermIds: Array.isArray(full.paymentTermIds)
+              ? full.paymentTermIds
+              : (full.paymentTermId ? [Number(full.paymentTermId)] : []),
             paymentTermId: full.paymentTermId || null,
             paymentTerms: toTermsArray(full.paymentTerms || full.paymentTermName, []),
+            deliveryTermIds: Array.isArray(full.deliveryTermIds)
+              ? full.deliveryTermIds
+              : (full.deliveryTermId ? [Number(full.deliveryTermId)] : []),
             deliveryTermId: full.deliveryTermId || null,
             deliveryTerms: toTermsArray(full.deliveryTerms || full.deliveryTermName, []),
+            dispatchMode: full.dispatchMode || '',
             currencyId: full.currencyId || null,
             currency: full.currencyCode || full.currency || '',
             taxTreatment: full.taxTreatment || '',
@@ -397,6 +438,9 @@ export default function SalesOrderFormPage() {
               ? full.taxes.map((t) => Number(t.taxConfigDetailId || t.id)).filter(Boolean)
               : [],
             taxes: full.taxes || [],
+            packingCharges: full.packingCharges ?? '',
+            freightCharges: full.freightCharges ?? '',
+            freightText: full.freightText || '',
             otherCharges: full.otherCharges ?? '',
             otherChargesDescription: full.otherChargesDescription || '',
             termsAndConditions: full.termsAndConditions || '',
@@ -587,10 +631,17 @@ export default function SalesOrderFormPage() {
         clientPoNo: existingOrder.clientPoNo || '',
         clientPoDate: existingOrder.clientPoDate || '',
         expectedDeliveryDate: existingOrder.expectedDeliveryDate || '',
+        paymentTermIds: Array.isArray(existingOrder.paymentTermIds)
+          ? existingOrder.paymentTermIds
+          : (existingOrder.paymentTermId ? [Number(existingOrder.paymentTermId)] : []),
         paymentTermId: existingOrder.paymentTermId || null,
         paymentTerms: toTermsArray(existingOrder.paymentTerms || existingOrder.paymentTermName, []),
+        deliveryTermIds: Array.isArray(existingOrder.deliveryTermIds)
+          ? existingOrder.deliveryTermIds
+          : (existingOrder.deliveryTermId ? [Number(existingOrder.deliveryTermId)] : []),
         deliveryTermId: existingOrder.deliveryTermId || null,
         deliveryTerms: toTermsArray(existingOrder.deliveryTerms || existingOrder.deliveryTermName, []),
+        dispatchMode: existingOrder.dispatchMode || '',
         currencyId: existingOrder.currencyId || null,
         currency: existingOrder.currencyCode || existingOrder.currency || '',
         taxTreatment: existingOrder.taxTreatment || '',
@@ -598,6 +649,9 @@ export default function SalesOrderFormPage() {
           ? existingOrder.taxes.map((t) => Number(t.taxConfigDetailId || t.id)).filter(Boolean)
           : [],
         taxes: existingOrder.taxes || [],
+        packingCharges: existingOrder.packingCharges ?? '',
+        freightCharges: existingOrder.freightCharges ?? '',
+        freightText: existingOrder.freightText || '',
         otherCharges: existingOrder.otherCharges ?? '',
         otherChargesDescription: existingOrder.otherChargesDescription || '',
         termsAndConditions: existingOrder.termsAndConditions || '',
@@ -643,17 +697,23 @@ export default function SalesOrderFormPage() {
       clientPoNo: prefill?.clientPoNo || '',
       clientPoDate: prefill?.clientPoDate || '',
       expectedDeliveryDate: prefill?.expectedDeliveryDate || '',
+      paymentTermIds: prefill?.paymentTermIds || (prefill?.paymentTermId ? [Number(prefill.paymentTermId)] : []),
       paymentTermId: prefill?.paymentTermId || null,
       paymentTerms: prefill?.paymentTerms ? toTermsArray(prefill.paymentTerms) : [],
+      deliveryTermIds: prefill?.deliveryTermIds || (prefill?.deliveryTermId ? [Number(prefill.deliveryTermId)] : []),
       deliveryTermId: prefill?.deliveryTermId || null,
       deliveryTerms: prefill?.deliveryTerms ? toTermsArray(prefill.deliveryTerms) : [],
-      currencyId: lookups?.defaultCurrencyId ?? null,
+      dispatchMode: prefill?.dispatchMode || '',
+      currencyId: prefill?.currencyId ?? lookups?.defaultCurrencyId ?? null,
       currency: prefill?.currency || '',
       taxTreatment: prefill?.taxTreatment || '',
       selectedTaxIds: prefill?.selectedTaxIds || [],
       taxes: prefill?.taxes || [],
-      otherCharges: 0,
-      otherChargesDescription: '',
+      packingCharges: prefill?.packingCharges ?? '',
+      freightCharges: prefill?.freightCharges ?? '',
+      freightText: prefill?.freightText || '',
+      otherCharges: prefill?.otherCharges ?? 0,
+      otherChargesDescription: prefill?.otherChargesDescription || '',
       termsAndConditions: prefill?.termsAndConditions || '',
       remarks: '',
       lineItems: prefill?.lineItems || [],
@@ -1306,15 +1366,29 @@ export default function SalesOrderFormPage() {
     return [];
   }, [drawerProduct, productOptionsMap]);
 
+  const dispatchModeOptions = useMemo(
+    () => (lookups?.dispatchModes || []).map((m) => ({ value: m, label: m })),
+    [lookups?.dispatchModes]
+  );
+
   const totals = useMemo(
     () =>
       calculateSalesOrderTotals(
         formData.lineItems,
         formData.taxTreatment,
         formData.otherCharges,
-        selectedTaxObjects
+        selectedTaxObjects,
+        formData.packingCharges,
+        formData.freightCharges
       ),
-    [formData.lineItems, formData.taxTreatment, formData.otherCharges, selectedTaxObjects]
+    [
+      formData.lineItems,
+      formData.taxTreatment,
+      formData.otherCharges,
+      selectedTaxObjects,
+      formData.packingCharges,
+      formData.freightCharges,
+    ]
   );
 
   const MIN_LINE_COL_WIDTHS = useMemo(
@@ -1483,6 +1557,12 @@ export default function SalesOrderFormPage() {
     setDrawerStandard('');
     setDrawerGrade('');
     setDrawerVariant('');
+    setDrawerIsCustomSize(false);
+    setDrawerCustomSize('');
+    setDrawerHsnCode('');
+    setDrawerAccessoryName('');
+    setDrawerAccessoryRate('');
+    setDrawerDiscountPercent('');
     setDrawerQty('1');
     setDrawerRate('');
     setDrawerRateSource('Manual');
@@ -1565,6 +1645,20 @@ export default function SalesOrderFormPage() {
     setDrawerStandard(resolvedStandard);
     setDrawerGrade(resolvedGrade);
     setDrawerVariant(resolvedVariant);
+    setDrawerIsCustomSize(Boolean(item.isCustomSize));
+    setDrawerCustomSize(item.customSize || '');
+    setDrawerHsnCode(item.hsnCode || '');
+    setDrawerAccessoryName(item.accessoryName || '');
+    setDrawerAccessoryRate(
+      item.accessoryRate !== undefined && item.accessoryRate !== null && item.accessoryRate !== ''
+        ? String(item.accessoryRate)
+        : ''
+    );
+    setDrawerDiscountPercent(
+      item.discountPercent !== undefined && item.discountPercent !== null && item.discountPercent !== ''
+        ? String(item.discountPercent)
+        : ''
+    );
     setDrawerQty(item.quantity == null ? '' : String(item.quantity));
     setDrawerRate(item.rate == null ? '' : String(item.rate));
     setDrawerRateSource(item.rateSource || '');
@@ -1584,6 +1678,9 @@ export default function SalesOrderFormPage() {
       mergedCatalogProducts.find((p) => String(p.id || p.productId) === String(prodId)) || null;
     if (prod && !drawerCategory && prod.categoryId) {
       setDrawerCategory(String(prod.categoryId));
+    }
+    if (prod?.hsnCode) {
+      setDrawerHsnCode(String(prod.hsnCode));
     }
     const std = prod?.primaryStandard || (prod?.standards && prod.standards[0]?.standardCode) || prod?.primaryStandardCode || (prod?.supportedStandards && prod.supportedStandards[0]) || '';
     setDrawerStandard(std);
@@ -1727,6 +1824,65 @@ export default function SalesOrderFormPage() {
       return;
     }
 
+    if (drawerIsCustomSize && !drawerCustomSize.trim()) {
+      toast.error('Custom size is required when Custom Size is checked.');
+      return;
+    }
+
+    const trimmedAccessoryName = drawerAccessoryName.trim();
+    const hasAccessoryRate = drawerAccessoryRate !== '' && drawerAccessoryRate !== null && drawerAccessoryRate !== undefined;
+    if ((trimmedAccessoryName && !hasAccessoryRate) || (!trimmedAccessoryName && hasAccessoryRate)) {
+      toast.error('Accessory Name and Accessory Rate must both be filled together.');
+      return;
+    }
+    if (hasAccessoryRate && (isNaN(Number(drawerAccessoryRate)) || Number(drawerAccessoryRate) < 0)) {
+      toast.error('Accessory Rate must be 0 or greater.');
+      return;
+    }
+
+    const hasDiscount = drawerDiscountPercent !== '' && drawerDiscountPercent !== null && drawerDiscountPercent !== undefined;
+    if (hasDiscount) {
+      const dp = Number(drawerDiscountPercent);
+      if (isNaN(dp) || dp < 0 || dp > 100) {
+        toast.error('Discount % must be between 0 and 100.');
+        return;
+      }
+    }
+
+    const matchedStandardObj =
+      (activeProductObj?.standards || []).find(
+        (s) => String(s.standardCode || s.id || s.standardId).toLowerCase() === String(drawerStandard || '').toLowerCase()
+      ) ||
+      (standardsList || []).find(
+        (s) => String(s.standardCode || s.id).toLowerCase() === String(drawerStandard || '').toLowerCase()
+      ) ||
+      (gradeMapping || []).find(
+        (m) => String(m.standardCode || m.standardId).toLowerCase() === String(drawerStandard || '').toLowerCase()
+      );
+    const resolvedStandardId =
+      matchedStandardObj?.standardId ||
+      matchedStandardObj?.id ||
+      activeVariantObj?.standardId ||
+      (editingIndex !== null ? formData.lineItems[editingIndex]?.standardId || null : null);
+
+    const matchedStdMapping = (gradeMapping || []).find(
+      (m) =>
+        String(m.standardCode || '').toLowerCase() === String(drawerStandard || '').toLowerCase() ||
+        (resolvedStandardId && String(m.standardId) === String(resolvedStandardId))
+    );
+    const matchedGradeObj =
+      (matchedStdMapping?.grades || []).find(
+        (g) => normalizeGradeCode(g.gradeCode) === normalizeGradeCode(drawerGrade)
+      ) ||
+      (lookups?.grades || []).find(
+        (g) => normalizeGradeCode(g.gradeCode || g.name) === normalizeGradeCode(drawerGrade)
+      );
+    const resolvedGradeId =
+      matchedGradeObj?.gradeId ||
+      matchedGradeObj?.id ||
+      activeVariantObj?.gradeId ||
+      (editingIndex !== null ? formData.lineItems[editingIndex]?.gradeId || null : null);
+
     const defaultDesc = buildCatalogProductDescription(activeProductObj, activeVariantObj);
     const matchedTaxObj = singleProductTaxOptions.find(
       (o) => String(o.value) === String(drawerTaxConfigDetailId) || (o.detailId && String(o.detailId) === String(drawerTaxConfigDetailId))
@@ -1734,16 +1890,26 @@ export default function SalesOrderFormPage() {
     const taxConfigDetailId = matchedTaxObj?.detailId || (drawerTaxConfigDetailId && drawerTaxConfigDetailId !== '0' ? Number(drawerTaxConfigDetailId) : null);
     const taxPercent = matchedTaxObj?.percent ?? null;
 
+    const resolvedVariantId = activeVariantObj?.id || activeVariantObj?.productVariantId || '';
     const payload = {
       categoryId: drawerCategory || activeProductObj?.categoryId || null,
       productId: activeProductId,
       productName: activeProductObj?.productName || '',
-      variantId: activeVariantObj?.id || activeVariantObj?.productVariantId || '',
+      variantId: resolvedVariantId,
+      productVariantId: resolvedVariantId ? Number(resolvedVariantId) : null,
       variantName: activeVariantObj?.variantDetails || activeVariantObj?.variantName || activeVariantObj?.name || activeVariantObj?.size || '',
+      standardId: resolvedStandardId ? Number(resolvedStandardId) : null,
       standards: drawerStandard,
       standardCode: drawerStandard,
+      gradeId: resolvedGradeId ? Number(resolvedGradeId) : null,
       grade: drawerGrade,
       gradeCode: drawerGrade,
+      isCustomSize: Boolean(drawerIsCustomSize),
+      customSize: drawerIsCustomSize ? drawerCustomSize.trim() : '',
+      hsnCode: drawerHsnCode.trim(),
+      accessoryName: trimmedAccessoryName,
+      accessoryRate: hasAccessoryRate ? Number(drawerAccessoryRate) : null,
+      discountPercent: hasDiscount ? Number(drawerDiscountPercent) : null,
       flatness: drawerCalculatedFlatness,
       itemCode: drawerCalculatedItemCode || activeVariantObj?.variantCode || activeVariantObj?.itemCode || activeProductObj?.productCode || activeProductObj?.itemCodePrefix || '',
       technicalDetails: activeVariantObj?.technicalDetails || activeProductObj?.standardInfo || '',
@@ -1915,6 +2081,11 @@ export default function SalesOrderFormPage() {
     }
 
     const isDirect = orderMode === 'DIRECT' || (!formData.quotationId && !finalQuotationId);
+    const hasLineItems = Array.isArray(formData.lineItems) && formData.lineItems.length > 0;
+    const mappedTaxes =
+      Array.isArray(formData.selectedTaxIds) && formData.selectedTaxIds.length > 0
+        ? formData.selectedTaxIds.map((tid) => ({ taxConfigDetailId: Number(tid) }))
+        : (Array.isArray(formData.taxes) && formData.taxes.length > 0 ? formData.taxes : null);
 
     const payload = {
       ...formData,
@@ -1925,29 +2096,48 @@ export default function SalesOrderFormPage() {
       clientAddressId: formData.clientAddressId ? Number(formData.clientAddressId) : null,
       clientContactId: formData.clientContactId ? Number(formData.clientContactId) : null,
       currencyId: formData.currencyId ? Number(formData.currencyId) : null,
-      taxes: isDirect
-        ? (Array.isArray(formData.selectedTaxIds) && formData.selectedTaxIds.length > 0
-            ? formData.selectedTaxIds.map((id) => ({ taxConfigDetailId: Number(id) }))
-            : (formData.taxes || []))
-        : null,
-      paymentTermId: formData.paymentTermId ? Number(formData.paymentTermId) : null,
-      deliveryTermId: formData.deliveryTermId ? Number(formData.deliveryTermId) : null,
+      taxes: mappedTaxes,
+      paymentTermIds: Array.isArray(formData.paymentTermIds) ? formData.paymentTermIds : [],
+      deliveryTermIds: Array.isArray(formData.deliveryTermIds) ? formData.deliveryTermIds : [],
+      paymentTermId: formData.paymentTermIds?.[0] ?? (formData.paymentTermId ? Number(formData.paymentTermId) : null),
+      deliveryTermId: formData.deliveryTermIds?.[0] ?? (formData.deliveryTermId ? Number(formData.deliveryTermId) : null),
       paymentTerms: Array.isArray(formData.paymentTerms)
         ? formData.paymentTerms.join(', ')
         : (formData.paymentTerms || ''),
       deliveryTerms: Array.isArray(formData.deliveryTerms)
         ? formData.deliveryTerms.join(', ')
         : (formData.deliveryTerms || ''),
+      dispatchMode: formData.dispatchMode || '',
+      packingCharges: formData.packingCharges !== '' && formData.packingCharges != null ? Number(formData.packingCharges) : null,
+      freightCharges: formData.freightCharges !== '' && formData.freightCharges != null ? Number(formData.freightCharges) : null,
+      freightText: formData.freightText || '',
       status: targetStatus,
-      lineItems: isDirect
+      lineItems: (isDirect || isEditMode || hasLineItems)
         ? formData.lineItems.map((item) => ({
+            id: item.id ?? null,
             productId: item.productId ? Number(item.productId) : null,
             productName: item.productName,
             productCode: item.productCode || item.itemCode,
+            description: item.description || item.specification || '',
+            productVariantId: item.productVariantId ?? (item.variantId ? Number(item.variantId) : null),
+            standardId: item.standardId ? Number(item.standardId) : null,
+            gradeId: item.gradeId ? Number(item.gradeId) : null,
+            isCustomSize: Boolean(item.isCustomSize),
+            customSize: item.isCustomSize ? (item.customSize || '') : '',
+            hsnCode: item.hsnCode || '',
+            accessoryName: item.accessoryName || '',
+            accessoryRate:
+              item.accessoryRate !== '' && item.accessoryRate !== null && item.accessoryRate !== undefined
+                ? Number(item.accessoryRate)
+                : null,
             quantity: Number(item.quantity),
             rate: Number(item.rate),
+            discountPercent:
+              item.discountPercent !== '' && item.discountPercent !== null && item.discountPercent !== undefined
+                ? Number(item.discountPercent)
+                : null,
             taxConfigDetailId: item.taxConfigDetailId ? Number(item.taxConfigDetailId) : null,
-            otherCharges: item.otherCharges !== undefined && item.otherCharges !== null ? Number(item.otherCharges) : null,
+            otherCharges: item.otherCharges !== undefined && item.otherCharges !== null && item.otherCharges !== '' ? Number(item.otherCharges) : null,
             remarks: item.remarks || null,
           }))
         : null,
@@ -2256,7 +2446,7 @@ export default function SalesOrderFormPage() {
             />
           </FormGrid>
 
-          <FormGrid columns={4}>
+          <FormGrid columns={3}>
             <SearchableSelect
               label="Currency"
               options={currencyOptions}
@@ -2272,13 +2462,23 @@ export default function SalesOrderFormPage() {
               maxDisplayTags={2}
               onChange={(e) => {
                 const val = Array.isArray(e) ? e : e?.target?.value || [];
-                const matched = masterPaymentTerms.find((t) =>
-                  val.some((v) => typeof v === 'string' && (v.includes(t.termCode) || v.includes(t.termName)))
-                );
+                const matchedIds = val
+                  .map((v) => {
+                    const str = typeof v === 'object' ? (v.value || v.termCode || v.termName || '') : String(v);
+                    const found = masterPaymentTerms.find(
+                      (t) =>
+                        String(t.id || t.paymentTermId) === str ||
+                        (t.termCode && str.includes(t.termCode)) ||
+                        (t.termName && str.includes(t.termName))
+                    );
+                    return found ? Number(found.id || found.paymentTermId) : null;
+                  })
+                  .filter((tid) => Number.isFinite(tid) && tid > 0);
                 setFormData((prev) => ({
                   ...prev,
                   paymentTerms: val,
-                  paymentTermId: matched ? Number(matched.id) : prev.paymentTermId,
+                  paymentTermIds: matchedIds,
+                  paymentTermId: matchedIds[0] ?? null,
                 }));
               }}
             />
@@ -2289,15 +2489,37 @@ export default function SalesOrderFormPage() {
               maxDisplayTags={2}
               onChange={(e) => {
                 const val = Array.isArray(e) ? e : e?.target?.value || [];
-                const matched = masterDeliveryTerms.find((t) =>
-                  val.some((v) => typeof v === 'string' && (v.includes(t.termCode) || v.includes(t.termName)))
-                );
+                const matchedIds = val
+                  .map((v) => {
+                    const str = typeof v === 'object' ? (v.value || v.termCode || v.termName || '') : String(v);
+                    const found = masterDeliveryTerms.find(
+                      (t) =>
+                        String(t.id || t.deliveryTermId) === str ||
+                        (t.termCode && str.includes(t.termCode)) ||
+                        (t.termName && str.includes(t.termName))
+                    );
+                    return found ? Number(found.id || found.deliveryTermId) : null;
+                  })
+                  .filter((tid) => Number.isFinite(tid) && tid > 0);
                 setFormData((prev) => ({
                   ...prev,
                   deliveryTerms: val,
-                  deliveryTermId: matched ? Number(matched.id) : prev.deliveryTermId,
+                  deliveryTermIds: matchedIds,
+                  deliveryTermId: matchedIds[0] ?? null,
                 }));
               }}
+            />
+
+            <SearchableSelect
+              label="Dispatch Mode"
+              options={dispatchModeOptions}
+              allowCustom={true}
+              placeholder="Select or type dispatch mode..."
+              searchPlaceholder="Search or type custom mode..."
+              value={formData.dispatchMode}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, dispatchMode: e.target.value }))
+              }
             />
 
             <SearchableMultiSelect
@@ -2440,8 +2662,9 @@ export default function SalesOrderFormPage() {
                 </tr>
               ) : (
                 formData.lineItems.map((item, idx) => {
+                  const discPct = Number(item.discountPercent) || 0;
                   const lineAmount = item.quantity != null && item.rate != null
-                    ? Number(item.quantity) * Number(item.rate) + (Number(item.otherCharges) || 0)
+                    ? Number(item.quantity) * Number(item.rate) * (1 - discPct / 100) + (Number(item.otherCharges) || 0)
                     : item.lineAmount ?? null;
                   const stdGradeText = [
                     item.standardCode || item.standards,
@@ -2459,13 +2682,24 @@ export default function SalesOrderFormPage() {
                           {item.productName || '—'}
                         </div>
                         <div className="font-mono text-2xs text-primary truncate flex items-center gap-1.5 flex-wrap mt-0.5">
-                          <span>{item.itemCode || '—'} · {item.variantName || '—'}</span>
+                          <span>
+                            {item.itemCode || '—'} ·{' '}
+                            {item.isCustomSize && item.customSize
+                              ? `Custom: ${item.customSize}`
+                              : (item.variantName || '—')}
+                            {item.hsnCode ? ` · HSN: ${item.hsnCode}` : ''}
+                          </span>
                           {stdGradeText && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-3xs font-medium bg-surface/80 border border-border/80 text-text-muted">
                               {stdGradeText}
                             </span>
                           )}
                         </div>
+                        {item.accessoryName && item.accessoryRate !== null && item.accessoryRate !== undefined && (
+                          <div className="text-3xs text-text-muted mt-0.5">
+                            Accessory: <span className="font-medium text-heading">{item.accessoryName}</span> ({formatCurrency(item.accessoryRate, formData.currency)}/ea)
+                          </div>
+                        )}
                         {(item.description || item.technicalDetails) && (
                           <div className="text-3xs text-text-muted truncate max-w-sm mt-0.5">
                             {item.description || item.technicalDetails}
@@ -2476,7 +2710,12 @@ export default function SalesOrderFormPage() {
                         {item.quantity ?? '—'}
                       </Td>
                       <Td className="text-right font-mono text-xs">
-                        {formatCurrency(item.rate, formData.currency)}
+                        <div>{formatCurrency(item.rate, formData.currency)}</div>
+                        {discPct > 0 && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-3xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                            -{discPct}% disc
+                          </span>
+                        )}
                       </Td>
                       <Td className="text-right font-mono text-xs text-text-muted">
                         {Number(item.otherCharges) > 0 ? formatCurrency(Number(item.otherCharges), formData.currency) : '—'}
@@ -2517,9 +2756,37 @@ export default function SalesOrderFormPage() {
           </TableContainer>
         </div>
 
-        {/* Document-level Other Charges & Totals Footer */}
+        {/* Document-level Charges & Totals Footer */}
         <div className="p-4 sm:p-5 bg-surface/40 border-t border-border grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-          <FormGrid columns={2}>
+          <FormGrid columns={3}>
+            <Input
+              label={`Packing Charges (${formData.currency || '—'})`}
+              type="number"
+              min="0"
+              step="0.01"
+              value={formData.packingCharges}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, packingCharges: e.target.value }))
+              }
+            />
+            <Input
+              label={`Freight Charges (${formData.currency || '—'})`}
+              type="number"
+              min="0"
+              step="0.01"
+              value={formData.freightCharges}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, freightCharges: e.target.value }))
+              }
+            />
+            <Input
+              label="Freight Text"
+              placeholder="e.g. FOR / To Pay"
+              value={formData.freightText}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, freightText: e.target.value }))
+              }
+            />
             <Input
               label="Document Other Charges"
               type="number"
@@ -2532,7 +2799,7 @@ export default function SalesOrderFormPage() {
             />
             <Input
               label="Charges Description"
-              placeholder="e.g. Freight / Packing"
+              placeholder="e.g. Insurance / Handling"
               value={formData.otherChargesDescription}
               onChange={(e) =>
                 setFormData((prev) => ({
@@ -2550,6 +2817,25 @@ export default function SalesOrderFormPage() {
                 {formatCurrency(totals.subtotal, formData.currency)}
               </span>
             </div>
+            {totals.packingCharges > 0 && (
+              <div className="flex justify-between text-text-muted">
+                <span>Packing Charges</span>
+                <span className="font-mono font-semibold text-heading">
+                  {formatCurrency(totals.packingCharges, formData.currency)}
+                </span>
+              </div>
+            )}
+            {totals.freightCharges > 0 && (
+              <div className="flex justify-between text-text-muted">
+                <span>
+                  Freight Charges
+                  {formData.freightText ? ` (${formData.freightText})` : ''}
+                </span>
+                <span className="font-mono font-semibold text-heading">
+                  {formatCurrency(totals.freightCharges, formData.currency)}
+                </span>
+              </div>
+            )}
             {totals.headerOtherCharges > 0 && (
               <div className="flex justify-between text-text-muted">
                 <span>
@@ -2563,15 +2849,25 @@ export default function SalesOrderFormPage() {
                 </span>
               </div>
             )}
+            {Number(totals.lineTaxAmount) > 0 && (
+              <div className="flex justify-between items-center text-text-muted text-2xs py-1 px-2.5 bg-surface/50 rounded border border-border/50">
+                <span>Product Line Taxes:</span>
+                <span className="font-mono font-medium text-heading">
+                  {formatCurrency(totals.lineTaxAmount, formData.currency)}
+                </span>
+              </div>
+            )}
             {totals.taxesBreakdown && totals.taxesBreakdown.length > 0 ? (
-              totals.taxesBreakdown.map((tx, idx) => (
-                <div key={tx.id || idx} className="flex justify-between text-text-muted">
-                  <span>{tx.name} ({tx.percent}%):</span>
-                  <span className="font-mono text-heading">
-                    {formatCurrency(tx.amount, formData.currency)}
-                  </span>
-                </div>
-              ))
+              <div className="space-y-1.5 py-1.5 px-2.5 bg-surface/60 rounded-lg border border-border/60">
+                {totals.taxesBreakdown.map((tx, idx) => (
+                  <div key={tx.id || idx} className="flex justify-between items-center text-text-muted text-2xs">
+                    <span>{tx.name} ({tx.percent}%):</span>
+                    <span className="font-mono font-medium text-heading">
+                      {formatCurrency(tx.amount, formData.currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             ) : totals.totalTax > 0 && formData.taxTreatment === 'INTRA_STATE' ? (
               <>
                 <div className="flex justify-between text-text-muted">
@@ -2597,6 +2893,12 @@ export default function SalesOrderFormPage() {
                 </span>
               </div>
             ) : null}
+            <div className="flex justify-between text-text-muted pt-1">
+              <span>Total Tax</span>
+              <span className="font-mono font-semibold text-heading">
+                {formatCurrency(totals.totalTax, formData.currency)}
+              </span>
+            </div>
             <div className="pt-2 border-t border-border flex justify-between items-center text-sm font-bold text-heading">
               <span>Grand Total</span>
               <Badge variant="primary" size="md" className="font-mono">
@@ -2828,17 +3130,26 @@ export default function SalesOrderFormPage() {
             />
           </div>
 
-          {/* Row 3: Size / Variant & Item Code */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <SearchableSelect
-              label="Size / Variant"
-              required
-              placeholder={drawerProduct ? 'Select variant...' : 'Select product first'}
-              disabled={!drawerProduct}
-              options={variantOptions}
-              value={drawerVariant}
-              onChange={(e) => handleDrawerVariantChange(e.target.value)}
-            />
+          {/* Row 3: Size / Variant (+ Custom Size toggle) & Item Code */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <div className="space-y-2">
+              <SearchableSelect
+                label="Size / Variant"
+                required
+                placeholder={drawerProduct ? 'Select variant...' : 'Select product first'}
+                disabled={!drawerProduct}
+                options={variantOptions}
+                value={drawerVariant}
+                onChange={(e) => handleDrawerVariantChange(e.target.value)}
+              />
+              <label className="flex items-center gap-2 text-xs font-semibold text-heading cursor-pointer select-none pt-0.5">
+                <Checkbox
+                  checked={drawerIsCustomSize}
+                  onChange={(e) => setDrawerIsCustomSize(e.target.checked)}
+                />
+                <span>Custom Size</span>
+              </label>
+            </div>
             <div>
               <label className="block text-2xs font-semibold text-text-muted mb-1 uppercase tracking-wider">
                 Item Code
@@ -2852,8 +3163,29 @@ export default function SalesOrderFormPage() {
             </div>
           </div>
 
-          {/* Row 4: Quantity, Rate, Line Charges, Tax */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {/* Row 3b: Custom Size (when checked) & HSN Code */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            {drawerIsCustomSize && (
+              <Input
+                label="Custom Size"
+                placeholder="e.g. 750 x 500 x 100 mm"
+                maxLength={200}
+                required
+                value={drawerCustomSize}
+                onChange={(e) => setDrawerCustomSize(e.target.value)}
+              />
+            )}
+            <Input
+              label="HSN Code"
+              placeholder="e.g. 68029300"
+              maxLength={20}
+              value={drawerHsnCode}
+              onChange={(e) => setDrawerHsnCode(e.target.value)}
+            />
+          </div>
+
+          {/* Row 4 & 5: Quantity, Unit Rate, Discount %, Line Charges, Product Tax */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Quantity"
               type="number"
@@ -2862,16 +3194,19 @@ export default function SalesOrderFormPage() {
               value={drawerQty}
               onChange={(e) => setDrawerQty(e.target.value)}
             />
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-2xs font-semibold text-text-muted uppercase tracking-wider">
-                  Unit Rate ({formData.currency}) <span className="text-red-500">*</span>
+            <div className="mf-field">
+              <div className="flex items-center justify-between gap-2">
+                <label className="mf-label whitespace-nowrap">
+                  Unit Rate ({formData.currency})
+                  <span className="mf-required" aria-hidden="true">
+                    *
+                  </span>
                 </label>
                 <button
                   type="button"
                   onClick={handleLookupListPrice}
                   disabled={!drawerProduct || isLoadingPriceLookup}
-                  className="text-3xs font-medium text-primary hover:underline disabled:opacity-50 cursor-pointer"
+                  className="text-3xs font-medium text-primary hover:underline disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   {isLoadingPriceLookup ? 'Looking up...' : 'Use list price'}
                 </button>
@@ -2881,6 +3216,7 @@ export default function SalesOrderFormPage() {
                 min="0"
                 step="any"
                 required
+                aria-label={`Unit Rate (${formData.currency})`}
                 value={drawerRate}
                 onChange={(e) => {
                   setDrawerRate(e.target.value);
@@ -2888,6 +3224,16 @@ export default function SalesOrderFormPage() {
                 }}
               />
             </div>
+            <Input
+              label="Discount %"
+              type="number"
+              step="0.01"
+              min="0"
+              max="100"
+              placeholder="0"
+              value={drawerDiscountPercent}
+              onChange={(e) => setDrawerDiscountPercent(e.target.value)}
+            />
             <Input
               label="Line Charges"
               type="number"
@@ -2908,6 +3254,36 @@ export default function SalesOrderFormPage() {
                 setDrawerTaxConfigDetailId(matched?.detailId == null ? '' : String(matched.detailId));
               }}
             />
+          </div>
+
+          {/* Accessory (Optional) */}
+          <div className="rounded-xl border border-border bg-surface/30 p-3 space-y-2.5">
+            <div className="space-y-0.5">
+              <div className="text-2xs font-bold text-heading uppercase tracking-wider">
+                Accessory (Optional)
+              </div>
+              <div className="text-3xs text-text-muted">
+                Shown separately — not added to line total
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Accessory Name"
+                placeholder="e.g. M.S. Stand with lev. Screws"
+                maxLength={200}
+                value={drawerAccessoryName}
+                onChange={(e) => setDrawerAccessoryName(e.target.value)}
+              />
+              <Input
+                label={`Accessory Rate (${formData.currency || '—'}/each)`}
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0.00"
+                value={drawerAccessoryRate}
+                onChange={(e) => setDrawerAccessoryRate(e.target.value)}
+              />
+            </div>
           </div>
 
           {/* Read-Only Technical Details Card */}
